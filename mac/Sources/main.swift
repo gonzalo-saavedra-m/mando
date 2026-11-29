@@ -25,14 +25,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var code = defaults.string(forKey: "code") ?? newCode()
     private lazy var sealer = Sealer(code: code)
     private var listener: NWListener!
+    /// Se consulta una vez por segundo: llegan ~120 movimientos por segundo y no vale preguntarle a cada uno.
+    private var trusted = AXIsProcessTrusted()
 
     func applicationDidFinishLaunching(_ note: Notification) {
-        status.button?.image = NSImage(systemSymbolName: "dot.radiowaves.left.and.right", accessibilityDescription: "Mando")
         AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue(): true] as CFDictionary)
+        showTrust()
+        Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            guard let self, trusted != AXIsProcessTrusted() else { return }
+            trusted.toggle()
+            showTrust()
+        }
         menu.delegate = self
         status.menu = menu
         listen()
         if !defaults.bool(forKey: "paired") { pairing.show(code: code) }
+    }
+
+    /// Sin permiso de Accesibilidad el ícono avisa: el teléfono conecta, pero el Mac ignora todo.
+    private func showTrust() {
+        let symbol = trusted ? "dot.radiowaves.left.and.right" : "exclamationmark.triangle"
+        status.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Mando")
     }
 
     private func listen() {
@@ -70,7 +83,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // del dedo. Lento queda casi 1:1 para apuntar fino; rápido cruza la pantalla de una pasada.
             // calibración: 0.25 elegido a ojo, ajustar probando.
             let gain = CGFloat(speeds[Display.at(Actions.cursor).key] ?? 1.5) * (1 + hypot(d.x, d.y) * 0.25)
-            pointer.show(at: Actions.move(by: CGPoint(x: d.x * gain, y: d.y * gain)))
+            let to = Actions.move(by: CGPoint(x: d.x * gain, y: d.y * gain))
+            // Sin permiso macOS descarta el movimiento: dibujar la flecha haría creer que funciona.
+            if trusted { pointer.show(at: to) }
         case 2: Actions.click(right: p.payload.first == 1)
         case 3: Actions.scroll(dx: p.f32(at: 0), dy: p.f32(at: 4))
         case 4: p.payload.first.map(Actions.key)
@@ -92,7 +107,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(slider("Velocidad en \(display.name)", value: speeds[display.key] ?? 1.5,
                             range: 0.5...5, action: #selector(speedChanged)))
         menu.addItem(.separator())
-        if !AXIsProcessTrusted() {
+        if !trusted {
             menu.addItem(item("Dar permiso de Accesibilidad…", #selector(openAccessibility)))
         }
         menu.addItem(item("Salir", #selector(NSApplication.terminate(_:)), key: "q"))
