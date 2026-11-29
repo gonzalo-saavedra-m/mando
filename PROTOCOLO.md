@@ -23,7 +23,7 @@ El Mac descarta paquetes con HMAC inválido, con `seq` menor o igual al último 
 
 | Tipo | Nombre | Carga |
 |---|---|---|
-| 1 | mover | `f32 dx, f32 dy` en dp del dedo sobre el touchpad |
+| 1 | mover | `f32 dx, f32 dy` en puntos de pantalla; el teléfono ya aplicó velocidad y aceleración |
 | 2 | clic | `u8` 0 izquierdo, 1 derecho |
 | 3 | scroll | `f32 dx, f32 dy` en dp del teléfono |
 | 4 | tecla | `u8` 0 play/pausa, 1 siguiente, 2 anterior, 3 subir volumen, 4 bajar volumen, 5 silencio, 6 borrar, 7 enter |

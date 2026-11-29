@@ -1,5 +1,6 @@
 package local.mando
 
+import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.os.Build
@@ -46,6 +47,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
@@ -56,7 +58,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -81,6 +85,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.net.InetAddress
+import kotlin.math.hypot
 
 const val PORT = 47123
 
@@ -242,6 +247,8 @@ fun rememberComputers(): List<Computer> {
 fun RemoteScreen(link: Link, onForget: () -> Unit) {
     var typing by remember { mutableStateOf(false) }
     var askPower by remember { mutableStateOf(false) }
+    val prefs = LocalContext.current.getSharedPreferences("mando", Context.MODE_PRIVATE)
+    var speed by remember { mutableFloatStateOf(prefs.getFloat("speed", 1.5f)) }
 
     Column(
         Modifier.safeDrawingPadding().padding(16.dp),
@@ -254,7 +261,15 @@ fun RemoteScreen(link: Link, onForget: () -> Unit) {
             IconButton(onClick = onForget) { Icon(Icons.Filled.LinkOff, "Desvincular este Mac") }
         }
         if (typing) TypingField(link)
-        Pad(link, Modifier.weight(1f))
+        Pad(link, speed, Modifier.weight(1f))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text("Velocidad")
+            Slider(
+                value = speed, valueRange = 0.5f..5f,
+                onValueChange = { speed = it },
+                onValueChangeFinished = { prefs.edit().putFloat("speed", speed).apply() },
+            )
+        }
         ButtonRow(
             Icons.Filled.SkipPrevious to { link.key(Key.PREVIOUS) },
             Icons.Filled.PlayArrow to { link.key(Key.PLAY_PAUSE) },
@@ -281,11 +296,12 @@ fun RemoteScreen(link: Link, onForget: () -> Unit) {
 
 /**
  * Touchpad. Un dedo mueve el cursor, dos dedos desplazan. Tocar es clic; mantener sin moverse
- * o tocar con dos dedos es clic derecho. Envía dp; la velocidad la decide el Mac por pantalla.
+ * o tocar con dos dedos es clic derecho. Envía al Mac el movimiento final en puntos de pantalla.
  */
 @Composable
-fun Pad(link: Link, modifier: Modifier) {
+fun Pad(link: Link, speed: Float, modifier: Modifier) {
     val haptic = LocalHapticFeedback.current
+    val currentSpeed by rememberUpdatedState(speed)
     Box(
         modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
@@ -316,7 +332,15 @@ fun Pad(link: Link, modifier: Modifier) {
                             if (travel >= slop && !rightClicked) {
                                 val dx = delta.x.toDp().value
                                 val dy = delta.y.toDp().value
-                                if (fingers >= 2) link.scroll(dx, dy) else link.move(dx, dy)
+                                if (fingers >= 2) {
+                                    link.scroll(dx, dy)
+                                } else {
+                                    // Aceleración: llegan ~120 eventos/s, así que el largo de cada uno es la
+                                    // velocidad del dedo. Lento queda casi 1:1 para apuntar fino; rápido cruza
+                                    // la pantalla de una pasada. calibración: 0.25 a ojo, ajustar probando.
+                                    val gain = currentSpeed * (1 + hypot(dx, dy) * 0.25f)
+                                    link.move(dx * gain, dy * gain)
+                                }
                             }
                         }
                         event.changes.forEach { it.consume() }

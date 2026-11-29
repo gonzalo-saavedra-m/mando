@@ -18,8 +18,6 @@ func newCode() -> String {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let pointer = RemoteCursor(size: CGFloat(defaults.object(forKey: "cursorSize") as? Double ?? 72))
-    /// Puntos por dp del dedo, por pantalla: una tele grande pide más que el notebook.
-    private var speeds = defaults.dictionary(forKey: "speeds") as? [String: Double] ?? [:]
     private let menu = NSMenu()
     private let pairing = PairingWindow()
     private var code = defaults.string(forKey: "code") ?? newCode()
@@ -78,12 +76,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if p.type != 1 { print("paquete", p.type, p.payload.prefix(32)) }
         switch p.type {
         case 1:
-            let d = CGPoint(x: CGFloat(p.f32(at: 0)), y: CGFloat(p.f32(at: 4)))
-            // Aceleración: el teléfono manda ~120 paquetes/s, así que el largo de cada uno es la velocidad
-            // del dedo. Lento queda casi 1:1 para apuntar fino; rápido cruza la pantalla de una pasada.
-            // calibración: 0.25 elegido a ojo, ajustar probando.
-            let gain = CGFloat(speeds[Display.at(Actions.cursor).key] ?? 1.5) * (1 + hypot(d.x, d.y) * 0.25)
-            let to = Actions.move(by: CGPoint(x: d.x * gain, y: d.y * gain))
+            // Viene en puntos: el teléfono ya aplicó velocidad y aceleración.
+            let to = Actions.move(by: CGPoint(x: CGFloat(p.f32(at: 0)), y: CGFloat(p.f32(at: 4))))
             // Sin permiso macOS descarta el movimiento: dibujar la flecha haría creer que funciona.
             if trusted { pointer.show(at: to) }
         case 2: Actions.click(right: p.payload.first == 1)
@@ -99,13 +93,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func buildMenu() {
         menu.removeAllItems()
-        let display = Display.at(Actions.cursor)
         menu.addItem(item("Conectar teléfono…", #selector(showPairing)))
         menu.addItem(item("Desvincular teléfonos", #selector(regenerate)))
         menu.addItem(.separator())
         menu.addItem(slider("Tamaño del puntero", value: Double(pointer.size), range: 24...240, action: #selector(cursorSizeChanged)))
-        menu.addItem(slider("Velocidad en \(display.name)", value: speeds[display.key] ?? 1.5,
-                            range: 0.5...5, action: #selector(speedChanged)))
         menu.addItem(.separator())
         if !trusted {
             menu.addItem(item("Dar permiso de Accesibilidad…", #selector(openAccessibility)))
@@ -148,11 +139,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         pointer.show(at: Actions.cursor)
     }
 
-    @objc private func speedChanged(_ s: NSSlider) {
-        speeds[Display.at(Actions.cursor).key] = s.doubleValue
-        defaults.set(speeds, forKey: "speeds")
-    }
-
     @objc private func openAccessibility() {
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
     }
@@ -161,23 +147,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 extension AppDelegate: NSMenuDelegate {
     // Se arma al abrir: depende de la pantalla bajo el cursor y del permiso, que cambia con la app abierta.
     func menuNeedsUpdate(_ menu: NSMenu) { buildMenu() }
-}
-
-/// Pantalla física. La clave sobrevive a reconexiones (el CGDirectDisplayID no siempre).
-struct Display {
-    let key: String
-    let name: String
-
-    static func at(_ p: CGPoint) -> Display {
-        var id = CGMainDisplayID()
-        var count: UInt32 = 0
-        CGGetDisplaysWithPoint(p, 1, &id, &count)
-        let screen = NSScreen.screens.first { ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID) == id }
-        return Display(
-            key: "\(CGDisplayVendorNumber(id))-\(CGDisplayModelNumber(id))-\(CGDisplaySerialNumber(id))",
-            name: screen?.localizedName ?? "esta pantalla"
-        )
-    }
 }
 
 let app = NSApplication.shared
