@@ -12,8 +12,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -66,7 +66,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.input.ImeAction
@@ -84,14 +86,12 @@ const val PORT = 47123
 
 class MainActivity : ComponentActivity() {
     private var link by mutableStateOf<Link?>(null)
-    private lateinit var pointer: AirPointer
     private val prefs by lazy { getSharedPreferences("mando", MODE_PRIVATE) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        pointer = AirPointer(this) { dx, dy -> link?.move(dx, dy) }
         setContent {
             MandoTheme {
                 val current = link
@@ -101,29 +101,17 @@ class MainActivity : ComponentActivity() {
                         onConnected = { pairing, connected ->
                             prefs.edit().putString("pairing", pairing.raw).apply()
                             link = connected
-                            pointer.start()
                         },
                     )
                 } else {
-                    RemoteScreen(current, pointer, onForget = {
+                    RemoteScreen(current, onForget = {
                         prefs.edit().remove("pairing").apply()
-                        pointer.stop()
                         current.close()
                         link = null
                     })
                 }
             }
         }
-    }
-
-    override fun onResume() {
-        super.onResume()
-        if (link != null) pointer.start()
-    }
-
-    override fun onPause() {
-        super.onPause()
-        pointer.stop()
     }
 
     override fun onDestroy() {
@@ -251,7 +239,7 @@ fun rememberComputers(): List<Computer> {
 }
 
 @Composable
-fun RemoteScreen(link: Link, pointer: AirPointer, onForget: () -> Unit) {
+fun RemoteScreen(link: Link, onForget: () -> Unit) {
     var typing by remember { mutableStateOf(false) }
     var askPower by remember { mutableStateOf(false) }
 
@@ -266,7 +254,7 @@ fun RemoteScreen(link: Link, pointer: AirPointer, onForget: () -> Unit) {
             IconButton(onClick = onForget) { Icon(Icons.Filled.LinkOff, "Desvincular este Mac") }
         }
         if (typing) TypingField(link)
-        Pad(link, pointer, Modifier.weight(1f))
+        Pad(link, Modifier.weight(1f))
         ButtonRow(
             Icons.Filled.SkipPrevious to { link.key(Key.PREVIOUS) },
             Icons.Filled.PlayArrow to { link.key(Key.PLAY_PAUSE) },
@@ -291,40 +279,58 @@ fun RemoteScreen(link: Link, pointer: AirPointer, onForget: () -> Unit) {
     }
 }
 
-/** Toca: clic. Mantén: clic derecho. Arrastra: desplaza. Mientras hay un dedo encima, el cursor no se mueve. */
+/**
+ * Touchpad. Un dedo mueve el cursor, dos dedos desplazan. Tocar es clic; mantener sin moverse
+ * o tocar con dos dedos es clic derecho. Envía dp; la velocidad la decide el Mac por pantalla.
+ */
 @Composable
-fun Pad(link: Link, pointer: AirPointer, modifier: Modifier) {
+fun Pad(link: Link, modifier: Modifier) {
     val haptic = LocalHapticFeedback.current
     Box(
         modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .pointerInput(Unit) {
-                detectDragGestures { change, drag ->
-                    change.consume()
-                    link.scroll(drag.x.toDp().value, drag.y.toDp().value)
-                }
-            }
-            .pointerInput(Unit) {
-                detectTapGestures(
-                    onPress = {
-                        pointer.frozen = true
-                        tryAwaitRelease()
-                        pointer.frozen = false
-                    },
-                    onTap = {
+                val slop = viewConfiguration.touchSlop
+                val longPress = viewConfiguration.longPressTimeoutMillis
+                awaitEachGesture {
+                    awaitFirstDown()
+                    var travel = 0f
+                    var fingers = 1
+                    var rightClicked = false
+                    do {
+                        val waitingLongPress = !rightClicked && fingers == 1 && travel < slop
+                        val event = if (waitingLongPress) {
+                            withTimeoutOrNull(longPress) { awaitPointerEvent() }
+                        } else awaitPointerEvent()
+                        if (event == null) {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            link.click(right = true)
+                            rightClicked = true
+                            continue
+                        }
+                        val pressed = event.changes.filter { it.pressed }
+                        fingers = maxOf(fingers, pressed.size)
+                        if (pressed.isNotEmpty()) {
+                            val delta = pressed.fold(Offset.Zero) { sum, c -> sum + c.positionChange() } / pressed.size.toFloat()
+                            travel += delta.getDistance()
+                            if (travel >= slop && !rightClicked) {
+                                val dx = delta.x.toDp().value
+                                val dy = delta.y.toDp().value
+                                if (fingers >= 2) link.scroll(dx, dy) else link.move(dx, dy)
+                            }
+                        }
+                        event.changes.forEach { it.consume() }
+                    } while (event == null || event.changes.any { it.pressed })
+                    if (!rightClicked && travel < slop) {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        link.click(right = false)
-                    },
-                    onLongPress = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        link.click(right = true)
-                    },
-                )
+                        link.click(right = fingers >= 2)
+                    }
+                }
             },
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            "Apunta con el teléfono\nToca para clic, mantén para clic derecho\nArrastra para desplazar",
+            "Toca para clic, mantén para clic derecho\nDos dedos para desplazar",
             textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

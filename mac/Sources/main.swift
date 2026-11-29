@@ -18,8 +18,8 @@ func newCode() -> String {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let pointer = RemoteCursor(size: CGFloat(defaults.object(forKey: "cursorSize") as? Double ?? 72))
-    /// Puntos por radián, por pantalla: en una tele lejana conviene otro valor que en el notebook.
-    private var sensitivities = defaults.dictionary(forKey: "sensitivities") as? [String: Double] ?? [:]
+    /// Puntos por dp del dedo, por pantalla: una tele grande pide más que el notebook.
+    private var speeds = defaults.dictionary(forKey: "speeds") as? [String: Double] ?? [:]
     private let menu = NSMenu()
     private let pairing = PairingWindow()
     private var code = defaults.string(forKey: "code") ?? newCode()
@@ -65,8 +65,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if p.type != 1 { print("paquete", p.type, p.payload.prefix(32)) }
         switch p.type {
         case 1:
-            let s = CGFloat(sensitivities[Display.at(Actions.cursor).key] ?? 2500)
-            pointer.show(at: Actions.move(by: CGPoint(x: CGFloat(p.f32(at: 0)) * s, y: CGFloat(p.f32(at: 4)) * s)))
+            let d = CGPoint(x: CGFloat(p.f32(at: 0)), y: CGFloat(p.f32(at: 4)))
+            // Aceleración: el teléfono manda ~120 paquetes/s, así que el largo de cada uno es la velocidad
+            // del dedo. Lento queda casi 1:1 para apuntar fino; rápido cruza la pantalla de una pasada.
+            // calibración: 0.25 elegido a ojo, ajustar probando.
+            let gain = CGFloat(speeds[Display.at(Actions.cursor).key] ?? 1.5) * (1 + hypot(d.x, d.y) * 0.25)
+            pointer.show(at: Actions.move(by: CGPoint(x: d.x * gain, y: d.y * gain)))
         case 2: Actions.click(right: p.payload.first == 1)
         case 3: Actions.scroll(dx: p.f32(at: 0), dy: p.f32(at: 4))
         case 4: p.payload.first.map(Actions.key)
@@ -85,8 +89,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(item("Desvincular teléfonos", #selector(regenerate)))
         menu.addItem(.separator())
         menu.addItem(slider("Tamaño del puntero", value: Double(pointer.size), range: 24...240, action: #selector(cursorSizeChanged)))
-        menu.addItem(slider("Sensibilidad en \(display.name)", value: sensitivities[display.key] ?? 2500,
-                            range: 500...6000, action: #selector(sensitivityChanged)))
+        menu.addItem(slider("Velocidad en \(display.name)", value: speeds[display.key] ?? 1.5,
+                            range: 0.5...5, action: #selector(speedChanged)))
         menu.addItem(.separator())
         if !AXIsProcessTrusted() {
             menu.addItem(item("Dar permiso de Accesibilidad…", #selector(openAccessibility)))
@@ -129,9 +133,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         pointer.show(at: Actions.cursor)
     }
 
-    @objc private func sensitivityChanged(_ s: NSSlider) {
-        sensitivities[Display.at(Actions.cursor).key] = s.doubleValue
-        defaults.set(sensitivities, forKey: "sensitivities")
+    @objc private func speedChanged(_ s: NSSlider) {
+        speeds[Display.at(Actions.cursor).key] = s.doubleValue
+        defaults.set(speeds, forKey: "speeds")
     }
 
     @objc private func openAccessibility() {
