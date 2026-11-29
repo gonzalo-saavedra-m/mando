@@ -61,6 +61,7 @@ static LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_DESTROY:
         window = NULL;
+        phones_discard_pending();
         return 0;
     }
     return DefWindowProcW(hwnd, msg, wp, lp);

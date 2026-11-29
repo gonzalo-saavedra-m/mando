@@ -107,12 +107,18 @@ void pairing_refresh(void) {
     gtk_widget_set_visible(phone_list, named->len > 0);
 }
 
+/* Cerrar la ventana (o que se cierre sola) descarta el código: al volver a mostrarla hay uno nuevo. */
+static void hidden(GtkWidget *widget, gpointer data) {
+    phones_discard_pending();
+}
+
 static void build(GtkApplication *app) {
     window = GTK_WINDOW(gtk_application_window_new(app));
     gtk_window_set_title(window, "Mando");
     gtk_window_set_resizable(window, FALSE);
     /* Cerrar la oculta: la app sigue escuchando al teléfono. */
     gtk_window_set_hide_on_close(window, TRUE);
+    g_signal_connect(window, "hide", G_CALLBACK(hidden), NULL);
 
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 20);
     gtk_widget_set_margin_start(box, 40);

@@ -19,6 +19,8 @@ void actions_swipe(uint8_t direction);
 
 void pairing_show(const wchar_t *name, const char *code);
 void pairing_close(void);
+// La implementa main.c: la ventana del QR se cerró, así que su código deja de valer.
+void phones_discard_pending(void);
 // IPv4 de wifi y ethernet separadas por coma; el teléfono las prueba en orden.
 // Devuelve la primera en orden de red (0 si no hay) para anunciarla por DNS-SD.
 DWORD pairing_addresses(char *out, size_t size);

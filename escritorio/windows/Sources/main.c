@@ -27,6 +27,7 @@ static UINT taskbar_created;
 // --- estado en HKCU\Software\Mando
 
 // Un valor REG_SZ por teléfono en HKCU\Software\Mando\Phones: nombre = código, dato = nombre del teléfono.
+// Solo los que ya dijeron su nombre: el pendiente vive en memoria.
 static void save_phone(const char *code, const wchar_t *phone_name) {
     wchar_t code16[33];
     MultiByteToWideChar(CP_UTF8, 0, code, -1, code16, 33);
@@ -49,16 +50,19 @@ static bool add_phone(const char *code, const wchar_t *phone_name) {
 
 static void load_phones(void) {
     // Antes había un solo código para todos; si ya estaba emparejado, ese teléfono sigue vinculado.
+    // Si no, nadie lo escaneó y se descarta como cualquier pendiente.
     char old[33];
     DWORD size = sizeof old, was_paired = 0, paired_size = sizeof was_paired;
     if (RegGetValueA(HKEY_CURRENT_USER, "Software\\Mando", "code", RRF_RT_REG_SZ, NULL, old, &size) == ERROR_SUCCESS) {
         RegGetValueW(HKEY_CURRENT_USER, SETTINGS_KEY, L"paired", RRF_RT_REG_DWORD, NULL, &was_paired, &paired_size);
-        if (valid_code(old)) save_phone(old, was_paired ? L"Teléfono" : L"");
+        if (valid_code(old) && was_paired) save_phone(old, L"Teléfono");
     }
     RegDeleteKeyValueW(HKEY_CURRENT_USER, SETTINGS_KEY, L"code");
     RegDeleteKeyValueW(HKEY_CURRENT_USER, SETTINGS_KEY, L"paired");
     HKEY key;
     if (RegOpenKeyExW(HKEY_CURRENT_USER, PHONES_KEY, 0, KEY_READ, &key) != ERROR_SUCCESS) return;
+    // shortcut: borra un solo pendiente guardado, que es lo que dejaba la versión anterior (reusaba el suyo).
+    wchar_t stale[64] = L"";
     for (DWORD i = 0;; i++) {
         wchar_t code16[64], phone_name[PHONE_NAME_MAX];
         DWORD code_len = 64, type, name_size = sizeof phone_name - sizeof(wchar_t);
@@ -66,11 +70,16 @@ static void load_phones(void) {
         if (status == ERROR_NO_MORE_ITEMS) break;
         if (status != ERROR_SUCCESS || type != REG_SZ || code_len != 32) continue;
         phone_name[name_size / sizeof(wchar_t)] = 0; // RegEnumValueW no garantiza el cero final
+        if (!phone_name[0]) {
+            wcscpy(stale, code16); // no se borra aquí: cambiar la llave mientras se enumera la desordena
+            continue;
+        }
         char code[33];
         WideCharToMultiByte(CP_UTF8, 0, code16, -1, code, sizeof code, NULL, NULL);
         if (valid_code(code)) add_phone(code, phone_name);
     }
     RegCloseKey(key);
+    if (stale[0]) RegDeleteKeyValueW(HKEY_CURRENT_USER, PHONES_KEY, stale);
 }
 
 static bool any_named(void) {
@@ -79,7 +88,7 @@ static bool any_named(void) {
     return false;
 }
 
-// Código para el QR: el que nadie ha usado todavía, o uno nuevo. NULL si no caben más o falla BCrypt.
+// Código para el QR: el pendiente, o uno nuevo. NULL si no caben más o falla BCrypt.
 static const char *pending_code(void) {
     for (size_t i = 0; i < phone_count; i++)
         if (!phones[i].name[0]) return phones[i].code;
@@ -89,11 +98,11 @@ static const char *pending_code(void) {
     if (!BCRYPT_SUCCESS(BCryptGenRandom(NULL, random, sizeof random, BCRYPT_USE_SYSTEM_PREFERRED_RNG))) return NULL;
     for (int i = 0; i < 16; i++) sprintf(code + 2 * i, "%02x", random[i]);
     if (!add_phone(code, L"")) return NULL;
-    save_phone(code, L"");
     return phones[phone_count - 1].code;
 }
 
 static void show_pairing(void) {
+    pairing_close(); // antes de pedir el código: cerrar la ventana descarta el pendiente
     const char *code = pending_code();
     if (code) pairing_show(name, code);
     else MessageBoxW(NULL, phone_count == MAX_PHONES ? L"No caben más teléfonos: desvincula uno desde el menú de Mando."
@@ -108,6 +117,12 @@ static void unlink_phone(size_t i) {
     RegDeleteKeyValueW(HKEY_CURRENT_USER, PHONES_KEY, code16);
     memmove(&phones[i], &phones[i + 1], (phone_count - i - 1) * sizeof phones[0]);
     phone_count--;
+}
+
+// El pendiente no está en el registro, así que unlink_phone solo lo saca de la lista.
+void phones_discard_pending(void) {
+    for (size_t i = 0; i < phone_count; i++)
+        if (!phones[i].name[0]) unlink_phone(i--);
 }
 
 static bool starts_with_windows(void) {
@@ -145,7 +160,7 @@ static void receive(HWND hwnd) {
         if (!phone) continue;
         switch (p.type) {
         case PACKET_HELLO: {
-            size_t len = sealer_seal(&phone->sealer, p.seq, PACKET_HELLO, p.payload, p.len, reply);
+            size_t len = sealer_seal(&phone->sealer, p.seq, PACKET_HELLO_REPLY, p.payload, p.len, reply);
             if (len) sendto(sock, (const char *)reply, (int)len, 0, (struct sockaddr *)&from, from_len);
             bool first = !phone->name[0];
             // Un nombre que no cabe (o no es UTF-8 válido) da 0 y queda como "Teléfono".
@@ -298,7 +313,7 @@ static LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case MENU_STARTUP: toggle_startup(); break;
         case MENU_QUIT: DestroyWindow(hwnd); break;
         default:
-            // Los teléfonos solo se agregan al final mientras el menú está abierto, así que el índice sigue valiendo.
+            // Mientras el menú está abierto solo cambia el final de la lista (el pendiente), así que el índice sigue valiendo.
             if (LOWORD(wp) >= MENU_UNLINK && LOWORD(wp) - MENU_UNLINK < (int)phone_count) unlink_phone(LOWORD(wp) - MENU_UNLINK);
         }
         return 0;

@@ -20,6 +20,7 @@ PACKETS = [
     ("energía suspender", 1700000000000006, 6, bytes([0])),
     ("botón presionado", 1700000000000007, 8, bytes([1])),
     ("gesto arriba", 1700000000000008, 9, bytes([0])),
+    ("respuesta a hola Pixel 8", 1700000000000009, 0x87, "Pixel 8".encode()),
 ]
 
 print("# Paquetes de referencia del protocolo (PROTOCOLO.md). Cada implementación tiene un test que los compara byte a byte.")

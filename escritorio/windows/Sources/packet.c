@@ -2,6 +2,7 @@
 
 #include <windows.h>
 #include <bcrypt.h>
+#include <math.h>
 #include <string.h>
 
 // Los pseudo-handles de BCrypt (Windows 10+) evitan abrir y guardar un proveedor: llegan ~120 paquetes por segundo.
@@ -45,9 +46,11 @@ size_t sealer_seal(const Sealer *s, uint64_t seq, uint8_t type, const uint8_t *p
 }
 
 // Cada teléfono lleva su propio último `seq`: sus relojes no tienen por qué coincidir.
+// Avanzar el `seq` del pendiente no traba su `hola`: el teléfono numera todo en orden.
 Phone *phones_open(Phone *phones, size_t count, const uint8_t *data, size_t len, uint64_t now, Packet *out) {
     for (size_t i = 0; i < count; i++)
-        if (sealer_open(&phones[i].sealer, data, len, now, out)) return &phones[i];
+        if (sealer_open(&phones[i].sealer, data, len, now, out))
+            return phones[i].name[0] || out->type == PACKET_HELLO ? &phones[i] : NULL;
     return NULL;
 }
 
@@ -57,7 +60,9 @@ float packet_f32(const Packet *p, size_t i) {
                     (uint32_t)p->payload[i + 2] << 8 | p->payload[i + 3];
     float f;
     memcpy(&f, &bits, sizeof f);
-    return f;
+    // Pasar NaN o un float enorme a int es comportamiento indefinido: todos los floats entran por aquí.
+    if (!isfinite(f)) return 0;
+    return f > PACKET_MAX_F32 ? PACKET_MAX_F32 : f < -PACKET_MAX_F32 ? -PACKET_MAX_F32 : f;
 }
 
 uint64_t now_micros(void) {

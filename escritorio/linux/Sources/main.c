@@ -40,11 +40,6 @@ static gboolean release_button(gpointer data) {
 }
 
 static void handle(const Packet *p) {
-    if (p->type != MANDO_MOVE) {
-        printf("paquete %u ", p->type);
-        for (gsize i = 0; i < MIN(p->len, 32); i++) printf("%02x", p->payload[i]);
-        printf("\n");
-    }
     guint8 arg = p->len ? p->payload[0] : 0;
     switch (p->type) {
     case MANDO_MOVE: actions_move(packet_f32(p, 0), packet_f32(p, 4)); break;
@@ -75,7 +70,7 @@ static gboolean receive(GSocket *socket, GIOCondition condition, gpointer app) {
     if (!phone) return G_SOURCE_CONTINUE;
     if (p.type == MANDO_HELLO) {
         guint8 reply[sizeof buf + MANDO_HEADER_LEN + MANDO_TAG_LEN];
-        gsize len = sealer_seal(&phone->sealer, p.seq, MANDO_HELLO, p.payload, p.len, reply);
+        gsize len = sealer_seal(&phone->sealer, p.seq, MANDO_HELLO_REPLY, p.payload, p.len, reply);
         if (g_socket_send_to(socket, from, (char *)reply, len, NULL, &error) < 0)
             g_printerr("no se pudo responder hola: %s\n", error->message);
         printf("hola de %s\n", phone->name);

@@ -35,11 +35,15 @@ class Link(host: InetAddress, port: Int, code: String) : Closeable {
     /** Bloquea hasta 1,5 s. `true` si el Mac respondió, o sea, si el código es correcto. `name` aparece en el menú del Mac. */
     fun hello(name: String): Boolean = sender.submit<Boolean> {
         val seq = nextSeq()
-        val packet = sealer.seal(seq, 7, name.toByteArray())
-        socket.send(DatagramPacket(packet, packet.size))
-        val reply = DatagramPacket(ByteArray(64), 64)
+        val payload = name.toByteArray()
+        val packet = sealer.seal(seq, 7, payload)
+        // Sin red, send lanza; .get() lo convertiría en ExecutionException.
+        if (runCatching { socket.send(DatagramPacket(packet, packet.size)) }.isFailure) return@submit false
+        // El Mac responde con tipo 0x87: devolver el hola tal cual no basta para hacerse pasar por él.
+        val expected = sealer.seal(seq, 0x87, payload)
+        val reply = DatagramPacket(ByteArray(2048), 2048)
         runCatching { socket.receive(reply) }.isSuccess &&
-            reply.data.copyOf(reply.length).contentEquals(packet)
+            reply.data.copyOf(reply.length).contentEquals(expected)
     }.get()
 
     override fun close() {

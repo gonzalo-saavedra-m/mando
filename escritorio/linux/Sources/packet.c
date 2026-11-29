@@ -1,4 +1,5 @@
 #include "packet.h"
+#include <math.h>
 #include <string.h>
 
 void sealer_init(Sealer *s, const char *code) {
@@ -49,5 +50,7 @@ float packet_f32(const Packet *p, gsize at) {
     guint32 bits = (guint32)p->payload[at] << 24 | p->payload[at + 1] << 16 | p->payload[at + 2] << 8 | p->payload[at + 3];
     float f;
     memcpy(&f, &bits, sizeof f);
-    return f;
+    /* Pasar NaN o un float enorme a int es comportamiento indefinido: todos los floats entran por aquí. */
+    if (!isfinite(f)) return 0;
+    return f > MANDO_MAX_F32 ? MANDO_MAX_F32 : f < -MANDO_MAX_F32 ? -MANDO_MAX_F32 : f;
 }

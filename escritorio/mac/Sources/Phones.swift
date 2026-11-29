@@ -2,7 +2,8 @@ import Foundation
 
 /// Teléfonos vinculados. Cada uno tiene su propio código, el del QR que escaneó, así que
 /// desvincular uno no toca a los demás. En disco: "linked" = [código: nombre]. El nombre queda
-/// vacío hasta el primer `hola` del teléfono; ese es el QR que aún nadie escanea.
+/// vacío hasta el primer `hola` del teléfono; ese es el QR que aún nadie escanea, el pendiente,
+/// que vive solo en memoria mientras la ventana del QR está abierta.
 final class Phones {
     struct Phone {
         let code: String
@@ -23,7 +24,9 @@ final class Phones {
             defaults.removeObject(forKey: "code")
             defaults.removeObject(forKey: "phones")
         }
-        phones = linked.map { Phone(code: $0.key, name: $0.value, sealer: Sealer(code: $0.key), lastSeen: nil) }
+        // Versiones anteriores guardaban el pendiente (y la migración deja uno si el código viejo
+        // nunca recibió hola); nadie lo escaneó, así que se descarta y el próximo QR trae uno nuevo.
+        phones = linked.filter { !$0.value.isEmpty }.map { Phone(code: $0.key, name: $0.value, sealer: Sealer(code: $0.key), lastSeen: nil) }
     }
 
     /// Los que ya dijeron su nombre, el último que habló primero.
@@ -38,14 +41,22 @@ final class Phones {
         var rng = SystemRandomNumberGenerator()
         let code = (0..<16).map { _ in String(format: "%02x", UInt8.random(in: 0...255, using: &rng)) }.joined()
         phones.append(Phone(code: code, name: "", sealer: Sealer(code: code)))
-        save()
         return code
+    }
+
+    func dropPending() {
+        phones.removeAll { $0.name.isEmpty }
     }
 
     /// Abre el paquete con la clave del teléfono que lo firmó y anota que habló.
     /// `nil` si ningún teléfono vinculado lo firmó o si es una repetición.
-    func open(_ data: Data) -> (phone: Phone, packet: Packet)? {
+    /// `paired`: era el pendiente y este es su primer `hola`.
+    func open(_ data: Data) -> (phone: Phone, packet: Packet, paired: Bool)? {
         for i in phones.indices {
+            let pending = phones[i].name.isEmpty
+            // El pendiente solo puede decir hola. Se mira el tipo antes de abrir para que un paquete
+            // descartado no avance su `seq`.
+            if pending, data.dropFirst(8).first != 7 { continue }
             guard let packet = phones[i].sealer.open(data) else { continue }
             phones[i].lastSeen = Date()
             if packet.type == 7 {
@@ -53,7 +64,7 @@ final class Phones {
                 phones[i].name = name.isEmpty ? "Teléfono" : name
                 save()
             }
-            return (phones[i], packet)
+            return (phones[i], packet, pending)
         }
         return nil
     }
@@ -64,6 +75,6 @@ final class Phones {
     }
 
     private func save() {
-        defaults.set(Dictionary(uniqueKeysWithValues: phones.map { ($0.code, $0.name) }), forKey: "linked")
+        defaults.set(Dictionary(uniqueKeysWithValues: named.map { ($0.code, $0.name) }), forKey: "linked")
     }
 }

@@ -38,7 +38,10 @@ final class Link: @unchecked Sendable {
     func hello(name: String) async -> Bool {
         await withCheckedContinuation { done in
             queue.async { [self] in
-                let packet = sealer.seal(seq: nextSeq(), type: 7, payload: Array(name.utf8))
+                let seq = nextSeq(), payload = Array(name.utf8)
+                let packet = sealer.seal(seq: seq, type: 7, payload: payload)
+                // El computador responde con otro tipo: devolver el `hola` tal cual no basta para hacerse pasar por él.
+                let expected = sealer.seal(seq: seq, type: 0x87, payload: payload)
                 // Todo corre en `queue`, así que `answered` no necesita candado.
                 var answered = false
                 func finish(_ ok: Bool) {
@@ -47,7 +50,7 @@ final class Link: @unchecked Sendable {
                     done.resume(returning: ok)
                 }
                 connection.send(content: packet, completion: .idempotent)
-                connection.receiveMessage { reply, _, _, _ in finish(reply == packet) }
+                connection.receiveMessage { reply, _, _, _ in finish(reply == expected) }
                 queue.asyncAfter(deadline: .now() + 1.5) { finish(false) }
             }
         }

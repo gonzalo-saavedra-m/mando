@@ -1,5 +1,5 @@
 /* Abre cada paquete de protocolo/vectores.txt y revisa que lo acepte con el tipo y la carga esperados.
- * Después prueba phones.c: migración del formato viejo y un código por teléfono. */
+ * Después prueba phones.c: migración del formato viejo, un código por teléfono y el código pendiente. */
 #include "../Sources/packet.h"
 #include "../Sources/phones.h"
 #include <stdio.h>
@@ -27,20 +27,27 @@ static Phone *open_as(const char *code, guint64 seq, guint8 type, const char *pa
 static int test_phones(void) {
     g_autofree char *dir = g_dir_make_tmp("mando-XXXXXX", NULL);
     g_autofree char *path = g_build_filename(dir, "mando.ini", NULL);
-    g_file_set_contents(path, "[mando]\ncode=aaaa\npaired=true\n", -1, NULL);
+    /* cccc es un pendiente que guardó una versión anterior: se descarta al cargar. */
+    g_file_set_contents(path, "[mando]\ncode=aaaa\npaired=true\n[phones]\ncccc=\n", -1, NULL);
     phones_load(path);
     g_autofree char *b = g_strdup(phones_pending_code());
     guint64 now = g_get_real_time();
     gboolean first, old_first;
+    /* Mientras está pendiente solo vale el `hola`. */
+    Phone *early = open_as(b, now - 1, MANDO_CLICK, "", &first);
     Phone *pb = open_as(b, now, MANDO_HELLO, "Pixel B", &first);
     Phone *pa = open_as("aaaa", now, MANDO_CLICK, "", &old_first);
-    gboolean ok = pb && first && !strcmp(pb->name, "Pixel B") && strcmp(phones_pending_code(), b) &&
+    g_autofree char *c = g_strdup(phones_pending_code());
+    gboolean ok = !early && pb && first && !strcmp(pb->name, "Pixel B") && strcmp(b, "cccc") && strcmp(c, b) &&
                   pa && !old_first && !strcmp(pa->name, "Teléfono");
+    phones_discard_pending();
+    ok = ok && !open_as(c, now, MANDO_HELLO, "Pixel C", &first) && strcmp(phones_pending_code(), c);
     phones_unlink("aaaa");
     ok = ok && !open_as("aaaa", now + 1, MANDO_CLICK, "", &first) && !open_as("bbbb", now + 1, MANDO_CLICK, "", &first);
     g_autofree char *ini = NULL;
     g_file_get_contents(path, &ini, NULL, NULL);
-    ok = ok && ini && strstr(ini, "[phones]") && strstr(ini, "Pixel B") && !strstr(ini, "aaaa") && !strstr(ini, "[mando]");
+    ok = ok && ini && strstr(ini, "[phones]") && strstr(ini, "Pixel B") && !strstr(ini, "aaaa") && !strstr(ini, "[mando]") &&
+         !strstr(ini, "cccc") && !strstr(ini, c) && !strstr(ini, phones_pending_code());
     g_remove(path);
     g_rmdir(dir);
     if (!ok) printf("falla: teléfonos\n%s", ini ? ini : "");
@@ -86,7 +93,7 @@ int main(int argc, char **argv) {
         Sealer fresh;
         sealer_init(&fresh, code);
         ok = ok && !sealer_open(&fresh, tampered, len, seq, &opened);
-        if (type == MANDO_HELLO) {
+        if (type == MANDO_HELLO || type == MANDO_HELLO_REPLY) {
             guint8 sealed[512];
             ok = ok && sealer_seal(&sealer, seq, type, p, plen, sealed) == len && !memcmp(sealed, data, len);
         }

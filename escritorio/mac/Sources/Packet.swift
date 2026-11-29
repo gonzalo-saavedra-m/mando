@@ -7,8 +7,14 @@ struct Packet {
     let type: UInt8
     let payload: [UInt8]
 
-    func f32(at i: Int) -> Float {
-        Float(bitPattern: payload[i..<i + 4].reduce(0) { $0 << 8 | UInt32($1) })
+    /// `f32 dx, f32 dy` de mover y scroll. `nil` si la carga es corta o trae NaN, infinito o un
+    /// valor absurdo: convertirlos a entero (`Int32(dy * 2)` en el scroll) cierra la app.
+    var xy: (Float, Float)? {
+        guard payload.count >= 8 else { return nil }
+        let f = [0, 4].map { i in Float(bitPattern: payload[i..<i + 4].reduce(0) { $0 << 8 | UInt32($1) }) }
+        // NaN no cumple ninguna comparación, así que también queda fuera.
+        guard f.allSatisfy({ abs($0) <= 100_000 }) else { return nil }
+        return (f[0], f[1])
     }
 }
 

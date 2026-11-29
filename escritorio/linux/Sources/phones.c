@@ -25,7 +25,7 @@ static void save(void) {
     g_key_file_remove_group(file, "phones", NULL);
     for (guint i = 0; i < phones->len; i++) {
         Phone *p = phones->pdata[i];
-        g_key_file_set_string(file, "phones", p->code, p->name);
+        if (*p->name) g_key_file_set_string(file, "phones", p->code, p->name);
     }
     gsize len;
     g_autofree char *data = g_key_file_to_data(file, &len, NULL);
@@ -43,17 +43,22 @@ void phones_load(const char *path) {
     phones = g_ptr_array_new_with_free_func(phone_free);
     g_key_file_load_from_file(file, path, G_KEY_FILE_NONE, NULL);
     g_auto(GStrv) codes = g_key_file_get_keys(file, "phones", NULL, NULL);
+    gboolean dirty = FALSE;
     for (char **c = codes; c && *c; c++) {
         g_autofree char *name = g_key_file_get_string(file, "phones", *c, NULL);
-        add(*c, name ? name : "");
+        /* Pendiente guardado por una versión anterior: el QR que lo mostraba ya no existe. */
+        if (name && *name) add(*c, name);
+        else dirty = TRUE;
     }
-    /* Antes había un solo código para todos; si ya se había emparejado, ese teléfono sigue vinculado. */
+    /* Antes había un solo código para todos; si ya se había emparejado, ese teléfono sigue vinculado.
+     * Si no, nadie lo escaneó y se descarta como cualquier pendiente. */
     g_autofree char *old = g_key_file_get_string(file, "mando", "code", NULL);
     if (old) {
-        add(old, g_key_file_get_boolean(file, "mando", "paired", NULL) ? "Teléfono" : "");
+        if (g_key_file_get_boolean(file, "mando", "paired", NULL)) add(old, "Teléfono");
         g_key_file_remove_group(file, "mando", NULL); /* solo tenía code y paired */
-        save();
+        dirty = TRUE;
     }
+    if (dirty) save();
 }
 
 GPtrArray *phones_named(void) {
@@ -74,8 +79,12 @@ const char *phones_pending_code(void) {
     char code[2 * sizeof random + 1];
     for (gsize i = 0; i < sizeof random; i++) g_snprintf(code + 2 * i, 3, "%02x", random[i]);
     add(code, "");
-    save();
     return ((Phone *)phones->pdata[phones->len - 1])->code;
+}
+
+void phones_discard_pending(void) {
+    for (guint i = 0; i < phones->len; i++)
+        if (!*((Phone *)phones->pdata[i])->name) g_ptr_array_remove_index(phones, i--);
 }
 
 Phone *phones_open(const guint8 *data, gsize len, guint64 now, Packet *out, gboolean *first_hello) {
@@ -83,6 +92,8 @@ Phone *phones_open(const guint8 *data, gsize len, guint64 now, Packet *out, gboo
     for (guint i = 0; i < phones->len; i++) {
         Phone *p = phones->pdata[i];
         if (!sealer_open(&p->sealer, data, len, now, out)) continue;
+        /* Avanzar el seq del pendiente no traba su `hola`: el teléfono numera todo en orden. */
+        if (!*p->name && out->type != MANDO_HELLO) return NULL;
         if (out->type == MANDO_HELLO) {
             /* El nombre viene del teléfono: se valida porque va al ini y a la ventana. */
             g_autofree char *name = out->len ? g_utf8_make_valid((const char *)out->payload, out->len) : g_strdup("Teléfono");

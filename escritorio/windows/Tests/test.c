@@ -19,7 +19,8 @@ int main(int argc, char **argv) {
     if (!f) { perror("vectores.txt"); return 1; }
     char line[2048], code[64] = "";
     // El de los vectores va último: los otros dos tienen que rechazar cada paquete sin gastarle el `seq`.
-    Phone phones[3] = {{.code = "00000000000000000000000000000000"}, {.code = "ffffffffffffffffffffffffffffffff"}};
+    Phone phones[3] = {{.code = "00000000000000000000000000000000", .name = L"A"},
+                       {.code = "ffffffffffffffffffffffffffffffff", .name = L"B"}, {.name = L"Vectores"}};
     Sealer *sealer = &phones[2].sealer;
     uint8_t last[1024];
     size_t last_len = 0;
@@ -53,8 +54,8 @@ int main(int argc, char **argv) {
         packet[9] ^= 1;
         ok = ok && !sealer_open(&fresh, packet, packet_len, seq, &p);
         packet[9] ^= 1;
-        if (type == 7)
-            ok = ok && sealer_seal(sealer, seq, 7, payload, payload_len, sealed) == packet_len &&
+        if (type == PACKET_HELLO || type == PACKET_HELLO_REPLY)
+            ok = ok && sealer_seal(sealer, seq, (uint8_t)type, payload, payload_len, sealed) == packet_len &&
                  memcmp(sealed, packet, packet_len) == 0;
         if (!ok) { failures++; printf("falla: %s\n", line); }
         memcpy(last, packet, packet_len);
@@ -71,6 +72,15 @@ int main(int argc, char **argv) {
         phones_open(phones, 3, other, sizeof other, 1, &p) != &phones[0]) {
         failures++;
         puts("falla: el seq de un teléfono bloqueó a otro");
+    }
+    // Mientras está pendiente (sin nombre) solo vale el `hola`.
+    Phone pending = {.code = "11111111111111111111111111111111"};
+    uint8_t hello[PACKET_OVERHEAD + 1];
+    if (!sealer_init(&pending.sealer, pending.code) || !sealer_seal(&pending.sealer, 1, PACKET_CLICK, &left, 1, other) ||
+        !sealer_seal(&pending.sealer, 2, PACKET_HELLO, (const uint8_t *)"P", 1, hello) ||
+        phones_open(&pending, 1, other, sizeof other, 1, &p) || phones_open(&pending, 1, hello, sizeof hello, 2, &p) != &pending) {
+        failures++;
+        puts("falla: el pendiente aceptó algo que no es hola");
     }
     if (!count) { failures++; puts("falla: no hay vectores"); }
     if (failures) printf("%d fallas\n", failures);

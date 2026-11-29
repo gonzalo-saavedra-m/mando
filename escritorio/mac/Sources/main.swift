@@ -32,6 +32,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.autoenablesItems = false
         status.menu = menu
         listen()
+        // Cada vez que se abre la ventana hay un código nuevo; el que quedó sin escanear ya no sirve.
+        pairing.onClose = { [weak self] in self?.phones.dropPending() }
         if phones.named.isEmpty { showPairing() }
     }
 
@@ -55,11 +57,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func receive(on connection: NWConnection) {
         connection.receiveMessage { [weak self] data, _, _, error in
             guard let self else { return }
-            if let data, let (phone, packet) = phones.open(data) {
+            if let data, let (phone, packet, paired) = phones.open(data) {
                 if packet.type == 7 {
-                    connection.send(content: phone.sealer.seal(seq: packet.seq, type: 7, payload: packet.payload), completion: .idempotent)
-                    pairing.close()
+                    // Otro tipo y no el mismo 7: si no, cualquiera que devuelva el hola tal cual pasaría por este Mac.
+                    connection.send(content: phone.sealer.seal(seq: packet.seq, type: 0x87, payload: packet.payload), completion: .idempotent)
                 }
+                // Solo el teléfono del QR cierra la ventana; uno ya vinculado que se reconecta no.
+                if paired { pairing.close() }
                 handle(packet)
             }
             if error == nil { receive(on: connection) } else { connection.cancel() }
@@ -67,15 +71,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func handle(_ p: Packet) {
-        if p.type != 1 { print("paquete", p.type, p.payload.prefix(32)) }
         switch p.type {
         case 1:
             // Viene en puntos: el teléfono ya aplicó velocidad y aceleración.
-            let to = Actions.move(by: CGPoint(x: CGFloat(p.f32(at: 0)), y: CGFloat(p.f32(at: 4))))
-            // Sin permiso macOS descarta el movimiento: dibujar la flecha haría creer que funciona.
-            if trusted { pointer.show(at: to) }
+            if let d = p.xy {
+                let to = Actions.move(by: CGPoint(x: CGFloat(d.0), y: CGFloat(d.1)))
+                // Sin permiso macOS descarta el movimiento: dibujar la flecha haría creer que funciona.
+                if trusted { pointer.show(at: to) }
+            }
         case 2: Actions.click(right: p.payload.first == 1)
-        case 3: Actions.scroll(dx: p.f32(at: 0), dy: p.f32(at: 4))
+        case 3: p.xy.map { Actions.scroll(dx: $0.0, dy: $0.1) }
         case 4: p.payload.first.map(Actions.key)
         case 5: Actions.type(String(decoding: p.payload, as: UTF8.self))
         case 6: p.payload.first.map(Actions.power)

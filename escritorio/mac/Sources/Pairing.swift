@@ -4,8 +4,10 @@ import SwiftUI
 
 /// Ventana con el QR que escanea el teléfono. El QR lleva todo lo necesario para conectarse:
 /// `mando://pair?n=<nombre>&h=<ip>,<ip>&c=<código>&o=mac` (formato en PROTOCOLO.md).
-final class PairingWindow {
+final class PairingWindow: NSObject, NSWindowDelegate {
     private var window: NSWindow?
+    /// Al cerrarse la ventana, la cierre el usuario o el código.
+    var onClose: () -> Void = {}
 
     func show(code: String) {
         var url = URLComponents()
@@ -22,6 +24,8 @@ final class PairingWindow {
         qr.correctionLevel = "M"
         let modules = CIContext().createCGImage(qr.outputImage!, from: qr.outputImage!.extent)!
 
+        // Reemplazarla no es cerrarla: el código del QR sigue siendo el mismo.
+        window?.delegate = nil
         window?.close()
         let window = NSWindow(
             contentRect: .zero,
@@ -34,6 +38,7 @@ final class PairingWindow {
         window.isMovableByWindowBackground = true
         window.contentView = NSHostingView(rootView: PairingView(qr: modules))
         window.isReleasedWhenClosed = false
+        window.delegate = self
         // Una app de barra de menú no siempre logra activarse sola (macOS 14+); así igual queda a la vista.
         window.level = .floating
         window.center()
@@ -44,7 +49,11 @@ final class PairingWindow {
 
     func close() {
         window?.close()
+    }
+
+    func windowWillClose(_ note: Notification) {
         window = nil
+        onClose()
     }
 
     /// IPv4 de wifi y ethernet (interfaces en*); el teléfono las prueba en orden.
