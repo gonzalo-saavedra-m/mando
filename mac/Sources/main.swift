@@ -17,7 +17,9 @@ func newCode() -> String {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let halo = Halo(size: CGFloat(defaults.object(forKey: "haloSize") as? Double ?? 120))
-    private var sensitivity = defaults.object(forKey: "sensitivity") as? Double ?? 2500 // puntos por radián
+    /// Puntos por radián, por pantalla: en una tele lejana conviene otro valor que en el notebook.
+    private var sensitivities = defaults.dictionary(forKey: "sensitivities") as? [String: Double] ?? [:]
+    private let menu = NSMenu()
     private var code = defaults.string(forKey: "code") ?? newCode()
     private lazy var sealer = Sealer(code: code)
     private var listener: NWListener!
@@ -25,7 +27,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ note: Notification) {
         status.button?.image = NSImage(systemSymbolName: "dot.radiowaves.left.and.right", accessibilityDescription: "Mando")
         AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue(): true] as CFDictionary)
-        buildMenu()
+        menu.delegate = self
+        status.menu = menu
         listen()
     }
 
@@ -57,7 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if p.type != 1 { print("paquete", p.type, p.payload.prefix(32)) }
         switch p.type {
         case 1:
-            let s = CGFloat(sensitivity)
+            let s = CGFloat(sensitivities[Display.at(Actions.cursor).key] ?? 2500)
             halo.show(at: Actions.move(by: CGPoint(x: CGFloat(p.f32(at: 0)) * s, y: CGFloat(p.f32(at: 4)) * s)))
         case 2: Actions.click(right: p.payload.first == 1)
         case 3: Actions.scroll(dx: p.f32(at: 0), dy: p.f32(at: 4))
@@ -71,20 +74,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: menú
 
     private func buildMenu() {
-        let menu = NSMenu()
+        menu.removeAllItems()
+        let display = Display.at(Actions.cursor)
         let shown = "\(code.prefix(4))-\(code.suffix(4))"
         menu.addItem(NSMenuItem(title: "Código: \(shown)", action: nil, keyEquivalent: ""))
         menu.addItem(item("Nuevo código", #selector(regenerate)))
         menu.addItem(.separator())
         menu.addItem(slider("Tamaño del puntero", value: Double(halo.size), range: 40...400, action: #selector(haloChanged)))
-        menu.addItem(slider("Sensibilidad", value: sensitivity, range: 500...6000, action: #selector(sensitivityChanged)))
+        menu.addItem(slider("Sensibilidad en \(display.name)", value: sensitivities[display.key] ?? 2500,
+                            range: 500...6000, action: #selector(sensitivityChanged)))
         menu.addItem(.separator())
         if !AXIsProcessTrusted() {
             menu.addItem(item("Dar permiso de Accesibilidad…", #selector(openAccessibility)))
         }
         menu.addItem(item("Salir", #selector(NSApplication.terminate(_:)), key: "q"))
-        menu.delegate = self
-        status.menu = menu
     }
 
     private func item(_ title: String, _ action: Selector, key: String = "") -> NSMenuItem {
@@ -120,8 +123,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func sensitivityChanged(_ s: NSSlider) {
-        sensitivity = s.doubleValue
-        defaults.set(sensitivity, forKey: "sensitivity")
+        sensitivities[Display.at(Actions.cursor).key] = s.doubleValue
+        defaults.set(sensitivities, forKey: "sensitivities")
     }
 
     @objc private func openAccessibility() {
@@ -130,10 +133,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 extension AppDelegate: NSMenuDelegate {
-    // El permiso puede cambiar con la app abierta; el ítem aparece solo mientras falte.
-    func menuNeedsUpdate(_ menu: NSMenu) {
-        let hasItem = menu.items.contains { $0.action == #selector(openAccessibility) }
-        if hasItem == AXIsProcessTrusted() { buildMenu() }
+    // Se arma al abrir: depende de la pantalla bajo el cursor y del permiso, que cambia con la app abierta.
+    func menuNeedsUpdate(_ menu: NSMenu) { buildMenu() }
+}
+
+/// Pantalla física. La clave sobrevive a reconexiones (el CGDirectDisplayID no siempre).
+struct Display {
+    let key: String
+    let name: String
+
+    static func at(_ p: CGPoint) -> Display {
+        var id = CGMainDisplayID()
+        var count: UInt32 = 0
+        CGGetDisplaysWithPoint(p, 1, &id, &count)
+        let screen = NSScreen.screens.first { ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID) == id }
+        return Display(
+            key: "\(CGDisplayVendorNumber(id))-\(CGDisplayModelNumber(id))-\(CGDisplaySerialNumber(id))",
+            name: screen?.localizedName ?? "esta pantalla"
+        )
     }
 }
 
