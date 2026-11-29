@@ -16,6 +16,7 @@ if ! xcrun simctl list devices booted | grep -q Booted; then
     device=$(xcrun simctl list devices available | awk -F '[()]' '/iPhone/ {print $2; exit}')
     xcrun simctl boot "$device"
 fi
-open -a Simulator
+# Desde Xcode 27 el simulador se ve en DeviceHub (antes Simulator.app).
+open -b com.apple.dt.Devices
 xcrun simctl install booted "$app"
 xcrun simctl launch booted local.mando
