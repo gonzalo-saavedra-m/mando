@@ -22,13 +22,13 @@ final class Sealer {
         key = SymmetricKey(data: SHA256.hash(data: Data("mando:\(code)".utf8)))
     }
 
-    func open(_ data: Data) -> Packet? {
+    /// `now`: microsegundos desde 1970; los tests lo fijan para abrir paquetes con `seq` antiguo.
+    func open(_ data: Data, now: UInt64 = UInt64(Date().timeIntervalSince1970 * 1_000_000)) -> Packet? {
         let b = [UInt8](data)
         guard b.count >= 17 else { return nil }
         let body = b[..<(b.count - 8)]
         guard constantTimeEqual(tag(body), b[(b.count - 8)...]) else { return nil }
         let seq = body[..<8].reduce(UInt64(0)) { $0 << 8 | UInt64($1) }
-        let now = UInt64(Date().timeIntervalSince1970 * 1_000_000)
         guard seq > lastSeq, (seq > now ? seq - now : now - seq) < 30_000_000 else { return nil }
         lastSeq = seq
         return Packet(seq: seq, type: body[8], payload: Array(body[9...]))
