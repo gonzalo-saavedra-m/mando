@@ -69,6 +69,17 @@ enum Actions {
         }
     }
 
+    /// Deslizar con tres dedos, como en el trackpad. Abajo no hace nada: en el trackpad viene apagado.
+    static func swipe(_ direction: UInt8) {
+        switch direction {
+        case 0: NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Mission Control.app"))
+        // Los dedos hacia la izquierda traen el escritorio de la derecha, igual que el trackpad.
+        case 2: controlArrow(124) // ⌃→
+        case 3: controlArrow(123) // ⌃←
+        default: break
+        }
+    }
+
     static func type(_ text: String) {
         // keyboardSetUnicodeString acepta hasta 20 unidades UTF-16 por evento.
         let units = Array(text.utf16)
@@ -100,6 +111,19 @@ enum Actions {
     private static func virtualKey(_ key: CGKeyCode) {
         for down in [true, false] {
             CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: down)?.post(tap: .cghidEventTap)
+        }
+    }
+
+    /// ⌃ + flecha como un teclado físico: ⌃ abajo, la flecha, ⌃ arriba. Si solo se marcara la flecha
+    /// con ⌃, macOS quedaría creyendo que ⌃ sigue presionada y cada clic saldría como clic derecho.
+    private static func controlArrow(_ arrow: CGKeyCode) {
+        let control: CGKeyCode = 59
+        // Las flechas llevan fn y teclado numérico, como las físicas; sin eso no cuentan como atajo.
+        let held: CGEventFlags = [.maskControl, .maskSecondaryFn, .maskNumericPad]
+        for (key, down, flags) in [(control, true, CGEventFlags.maskControl), (arrow, true, held), (arrow, false, held), (control, false, [])] {
+            let event = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: down)
+            event?.flags = flags
+            event?.post(tap: .cghidEventTap)
         }
     }
 

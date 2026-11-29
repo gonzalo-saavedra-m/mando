@@ -6,22 +6,12 @@ setvbuf(stdout, nil, _IOLBF, 0)
 let port: NWEndpoint.Port = 47123
 let defaults = UserDefaults.standard
 
-/// 128 bits al azar en hexadecimal. Viaja en el QR, así que nadie lo escribe a mano.
-func newCode() -> String {
-    var rng = SystemRandomNumberGenerator()
-    let code = (0..<16).map { _ in String(format: "%02x", UInt8.random(in: 0...255, using: &rng)) }.joined()
-    defaults.set(code, forKey: "code")
-    defaults.set(false, forKey: "paired")
-    return code
-}
-
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let pointer = RemoteCursor(size: CGFloat(defaults.object(forKey: "cursorSize") as? Double ?? 72))
     private let menu = NSMenu()
     private let pairing = PairingWindow()
-    private var code = defaults.string(forKey: "code") ?? newCode()
-    private lazy var sealer = Sealer(code: code)
+    private let phones = Phones()
     private var listener: NWListener!
     /// Suelta el botón si el teléfono deja de hablar en medio de un arrastre (se cortó el wifi,
     /// se cerró la app): sin esto el Mac quedaría con el clic pegado.
@@ -38,9 +28,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             showTrust()
         }
         menu.delegate = self
+        // Las filas de teléfonos solo abren su submenú; sin esto se verían deshabilitadas.
+        menu.autoenablesItems = false
         status.menu = menu
         listen()
-        if !defaults.bool(forKey: "paired") { pairing.show(code: code) }
+        if phones.named.isEmpty { showPairing() }
     }
 
     /// Sin permiso de Accesibilidad el ícono avisa: el teléfono conecta, pero el Mac ignora todo.
@@ -63,10 +55,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func receive(on connection: NWConnection) {
         connection.receiveMessage { [weak self] data, _, _, error in
             guard let self else { return }
-            if let data, let packet = sealer.open(data) {
+            if let data, let (phone, packet) = phones.open(data) {
                 if packet.type == 7 {
-                    connection.send(content: sealer.seal(seq: packet.seq, type: 7), completion: .idempotent)
-                    defaults.set(true, forKey: "paired")
+                    connection.send(content: phone.sealer.seal(seq: packet.seq, type: 7, payload: packet.payload), completion: .idempotent)
                     pairing.close()
                 }
                 handle(packet)
@@ -89,6 +80,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case 5: Actions.type(String(decoding: p.payload, as: UTF8.self))
         case 6: p.payload.first.map(Actions.power)
         case 8: Actions.button(down: p.payload.first == 1)
+        case 9: p.payload.first.map(Actions.swipe)
         default: break
         }
         stuckButton?.cancel()
@@ -103,8 +95,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func buildMenu() {
         menu.removeAllItems()
+        let linked = phones.named
+        if !linked.isEmpty {
+            menu.addItem(.sectionHeader(title: "Teléfonos"))
+            let relative = RelativeDateTimeFormatter()
+            relative.locale = Locale(identifier: "es")
+            for phone in linked {
+                let row = NSMenuItem(title: phone.name, action: nil, keyEquivalent: "")
+                row.image = NSImage(systemSymbolName: "iphone", accessibilityDescription: nil)
+                row.subtitle = phone.lastSeen.map {
+                    Date().timeIntervalSince($0) < 60 ? "Ahora" : relative.localizedString(for: $0, relativeTo: Date())
+                }
+                let unlink = item("Desvincular", #selector(unlink))
+                unlink.representedObject = phone.code
+                row.submenu = NSMenu()
+                row.submenu!.addItem(unlink)
+                menu.addItem(row)
+            }
+            menu.addItem(.separator())
+        }
         menu.addItem(item("Conectar teléfono…", #selector(showPairing)))
-        menu.addItem(item("Desvincular teléfonos", #selector(regenerate)))
         menu.addItem(.separator())
         menu.addItem(slider("Tamaño del puntero", value: Double(pointer.size), range: 24...240, action: #selector(cursorSizeChanged)))
         menu.addItem(.separator())
@@ -134,13 +144,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return item
     }
 
-    @objc private func showPairing() { pairing.show(code: code) }
+    @objc private func showPairing() { pairing.show(code: phones.pendingCode()) }
 
-    /// Código nuevo: los teléfonos vinculados dejan de funcionar hasta escanear el QR nuevo.
-    @objc private func regenerate() {
-        code = newCode()
-        sealer = Sealer(code: code)
-        pairing.show(code: code)
+    /// Ese teléfono deja de funcionar hasta que escanee un QR nuevo; los demás siguen igual.
+    @objc private func unlink(_ sender: NSMenuItem) {
+        phones.unlink(code: sender.representedObject as! String)
     }
 
     @objc private func cursorSizeChanged(_ s: NSSlider) {
@@ -155,7 +163,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 extension AppDelegate: NSMenuDelegate {
-    // Se arma al abrir: depende de la pantalla bajo el cursor y del permiso, que cambia con la app abierta.
+    // Se arma al abrir: depende del permiso y de cuándo habló cada teléfono, que cambian con la app abierta.
     func menuNeedsUpdate(_ menu: NSMenu) { buildMenu() }
 }
 

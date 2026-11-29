@@ -1,8 +1,9 @@
 import AppKit
 import CoreImage.CIFilterBuiltins
+import SwiftUI
 
 /// Ventana con el QR que escanea el teléfono. El QR lleva todo lo necesario para conectarse:
-/// `mando://pair?n=<nombre>&h=<ip>,<ip>&c=<código>` (formato en PROTOCOLO.md).
+/// `mando://pair?n=<nombre>&h=<ip>,<ip>&c=<código>&o=mac` (formato en PROTOCOLO.md).
 final class PairingWindow {
     private var window: NSWindow?
 
@@ -14,27 +15,24 @@ final class PairingWindow {
             URLQueryItem(name: "n", value: Host.current().localizedName ?? "Mac"),
             URLQueryItem(name: "h", value: lanAddresses().joined(separator: ",")),
             URLQueryItem(name: "c", value: code),
+            URLQueryItem(name: "o", value: "mac"),
         ]
         let qr = CIFilter.qrCodeGenerator()
         qr.message = Data(url.string!.utf8)
         qr.correctionLevel = "M"
-        let modules = qr.outputImage!.transformed(by: CGAffineTransform(scaleX: 8, y: 8))
-        // Margen blanco: los escáneres necesitan el borde claro también en modo oscuro.
-        let framed = modules.composited(over: CIImage(color: .white).cropped(to: modules.extent.insetBy(dx: -32, dy: -32)))
-        let rep = NSCIImageRep(ciImage: framed)
-        let image = NSImage(size: rep.size)
-        image.addRepresentation(rep)
-
-        let label = NSTextField(labelWithString: "Escanéalo con la app Mando del teléfono")
-        let stack = NSStackView(views: [NSImageView(image: image), label])
-        stack.orientation = .vertical
-        stack.spacing = 16
-        stack.edgeInsets = NSEdgeInsets(top: 24, left: 24, bottom: 24, right: 24)
+        let modules = CIContext().createCGImage(qr.outputImage!, from: qr.outputImage!.extent)!
 
         window?.close()
-        let window = NSWindow(contentRect: .zero, styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        let window = NSWindow(
+            contentRect: .zero,
+            styleMask: [.titled, .closable, .fullSizeContentView],
+            backing: .buffered, defer: false
+        )
         window.title = "Conectar teléfono"
-        window.contentView = stack
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.isMovableByWindowBackground = true
+        window.contentView = NSHostingView(rootView: PairingView(qr: modules))
         window.isReleasedWhenClosed = false
         // Una app de barra de menú no siempre logra activarse sola (macOS 14+); así igual queda a la vista.
         window.level = .floating
@@ -62,5 +60,34 @@ final class PairingWindow {
             getnameinfo(addr, socklen_t(addr.pointee.sa_len), &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST)
             return String(cString: host)
         }
+    }
+}
+
+private struct PairingView: View {
+    let qr: CGImage
+
+    var body: some View {
+        VStack(spacing: 20) {
+            // Margen blanco: los escáneres necesitan el borde claro también en modo oscuro.
+            Image(decorative: qr, scale: 1)
+                .interpolation(.none)
+                .resizable()
+                .frame(width: 220, height: 220)
+                .padding(18)
+                .background(.white, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .shadow(color: .black.opacity(0.15), radius: 12, y: 4)
+            VStack(spacing: 6) {
+                Text("Conecta tu teléfono")
+                    .font(.title2.weight(.semibold))
+                Text("Abre Mando en el teléfono y escanea el código.")
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(width: 256)
+        }
+        .padding(.horizontal, 40)
+        .padding(.top, 44)
+        .padding(.bottom, 36)
     }
 }
