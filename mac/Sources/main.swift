@@ -16,7 +16,7 @@ func newCode() -> String {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-    private let halo = Halo(size: CGFloat(defaults.object(forKey: "haloSize") as? Double ?? 120))
+    private let pointer = RemoteCursor(size: CGFloat(defaults.object(forKey: "cursorSize") as? Double ?? 72))
     /// Puntos por radián, por pantalla: en una tele lejana conviene otro valor que en el notebook.
     private var sensitivities = defaults.dictionary(forKey: "sensitivities") as? [String: Double] ?? [:]
     private let menu = NSMenu()
@@ -61,7 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         switch p.type {
         case 1:
             let s = CGFloat(sensitivities[Display.at(Actions.cursor).key] ?? 2500)
-            halo.show(at: Actions.move(by: CGPoint(x: CGFloat(p.f32(at: 0)) * s, y: CGFloat(p.f32(at: 4)) * s)))
+            pointer.show(at: Actions.move(by: CGPoint(x: CGFloat(p.f32(at: 0)) * s, y: CGFloat(p.f32(at: 4)) * s)))
         case 2: Actions.click(right: p.payload.first == 1)
         case 3: Actions.scroll(dx: p.f32(at: 0), dy: p.f32(at: 4))
         case 4: p.payload.first.map(Actions.key)
@@ -80,7 +80,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(NSMenuItem(title: "Código: \(shown)", action: nil, keyEquivalent: ""))
         menu.addItem(item("Nuevo código", #selector(regenerate)))
         menu.addItem(.separator())
-        menu.addItem(slider("Tamaño del puntero", value: Double(halo.size), range: 40...400, action: #selector(haloChanged)))
+        menu.addItem(slider("Tamaño del puntero", value: Double(pointer.size), range: 24...240, action: #selector(cursorSizeChanged)))
         menu.addItem(slider("Sensibilidad en \(display.name)", value: sensitivities[display.key] ?? 2500,
                             range: 500...6000, action: #selector(sensitivityChanged)))
         menu.addItem(.separator())
@@ -116,10 +116,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         buildMenu()
     }
 
-    @objc private func haloChanged(_ s: NSSlider) {
-        halo.size = s.doubleValue
-        defaults.set(s.doubleValue, forKey: "haloSize")
-        halo.show(at: Actions.cursor)
+    @objc private func cursorSizeChanged(_ s: NSSlider) {
+        pointer.size = s.doubleValue
+        defaults.set(s.doubleValue, forKey: "cursorSize")
+        pointer.show(at: Actions.cursor)
     }
 
     @objc private func sensitivityChanged(_ s: NSSlider) {
