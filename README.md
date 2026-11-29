@@ -2,7 +2,7 @@
 
 Control del computador desde el teléfono: puntero apuntando con el teléfono, clic, scroll, teclado, multimedia, volumen y apagado. El protocolo está en [PROTOCOLO.md](PROTOCOLO.md).
 
-Hay un programa nativo por sistema, sin código compartido: `escritorio/` (Mac y Linux; Windows después) y `movil/` (Android; iOS después). Lo único común es el protocolo. Cada implementación tiene un test que compara sus paquetes con [protocolo/vectores.txt](protocolo/vectores.txt). Si cambias el protocolo, regenera los vectores con `python3 protocolo/generar.py > protocolo/vectores.txt` y los tests de todas fallan hasta que se pongan al día.
+Hay un programa nativo por sistema, sin código compartido: `escritorio/` (Mac, Linux y Windows) y `movil/` (Android; iOS después). Lo único común es el protocolo. Cada implementación tiene un test que compara sus paquetes con [protocolo/vectores.txt](protocolo/vectores.txt). Si cambias el protocolo, regenera los vectores con `python3 protocolo/generar.py > protocolo/vectores.txt` y los tests de todas fallan hasta que se pongan al día.
 
 ## Mac
 
@@ -25,6 +25,28 @@ escritorio/linux/instalar.sh  # una vez: permiso de /dev/uinput (pide sudo), lan
 ```
 
 No hay ícono en la barra: al abrir Mando desde el lanzador aparece la ventana con el QR y, debajo, los teléfonos vinculados, cada uno con su botón para desvincularlo. Cada QR trae un código nuevo, así que desvincular un teléfono no toca a los demás. Cerrar la ventana la oculta y la app sigue corriendo; también se cierra sola cuando se conecta un teléfono nuevo. Al iniciar sesión arranca con `--background`, sin ventana si ya hay un teléfono vinculado. Deslizar con tres dedos hacia arriba abre Actividades y hacia los lados cambia de espacio de trabajo. Mueve el puntero y escribe con un dispositivo virtual de `/dev/uinput`; sin el instalador no tiene permiso y la ventana lo avisa. El estado queda en `~/.config/mando/mando.ini`.
+
+## Windows
+
+```sh
+escritorio/windows/build.sh   # build/Mando.exe, compilado desde el Mac con mingw-w64 (brew install mingw-w64) o en Windows con MSYS2
+escritorio/windows/test.sh    # packet.c contra protocolo/vectores.txt; desde el Mac solo compila build/test.exe
+```
+
+En Windows el test se corre con `build\test.exe ..\..\protocolo\vectores.txt` desde `escritorio\windows`. Pide Windows 10 1809 o más nuevo (Windows 11 sirve).
+
+Aparece un ícono en la bandeja. Arriba en su menú están los teléfonos vinculados, cada uno con "Desvincular", que borra solo ese teléfono; después vienen "Conectar teléfono…", "Iniciar con Windows" y "Salir". Si no hay teléfonos vinculados, el QR se abre solo al arrancar. La primera vez pasan tres cosas:
+
+- SmartScreen avisa porque el exe no está firmado: "Más información" > "Ejecutar de todas formas".
+- El Firewall de Windows Defender pregunta si deja que Mando reciba conexiones. Hay que permitirlo en redes privadas, y la red de la casa tiene que estar como privada: en una red pública Windows bloquea el puerto 47123 y también el anuncio por Bonjour (mDNS).
+- No puede controlar ventanas de programas que corren como administrador (el Administrador de tareas, instaladores): Windows bloquea los eventos que vienen de un proceso con menos privilegios.
+
+Todavía no se ha probado en Windows. Falta revisar:
+
+- Que dos teléfonos se conecten a la vez, cada uno con su QR, y que el QR se cierre al conectar uno nuevo.
+- Que "Desvincular" en un teléfono lo corte solo a él, y que al reiniciar Mando sigan los dos en el menú.
+- Que un PC que ya tenía Mando vinculado siga funcionando con el mismo teléfono (aparece como "Teléfono" hasta que el teléfono vuelve a conectarse y manda su nombre).
+- Deslizar con tres dedos: arriba abre la Vista de tareas, abajo muestra el escritorio y a los lados cambia de app, sin que quede pegada ninguna tecla (Win, Alt o Shift) ni se abra el menú Inicio. Hay que comparar los lados con el touchpad de Windows 11 por si allá van al revés.
 
 ## Android
 
