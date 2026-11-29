@@ -17,7 +17,7 @@ escritorio/windows/build.sh
 cp escritorio/windows/build/Mando.exe "$dist/Mando-windows.exe"
 
 rsync -aR --delete --exclude build escritorio/linux protocolo server:mando-release/
-ssh server 'cd mando-release && escritorio/linux/test.sh && escritorio/linux/build.sh && tar -czf mando-linux.tar.gz -C escritorio --transform s,^linux,mando-linux, linux/build/mando linux/instalar.sh linux/mando.png linux/build.sh linux/Sources'
+ssh server 'cd mando-release && escritorio/linux/test.sh && escritorio/linux/build.sh && tar -czf mando-linux.tar.gz -C escritorio --transform s,^linux,mando-linux, linux/build/mando linux/instalar.sh linux/desinstalar.sh linux/mando.png linux/build.sh linux/Sources'
 scp server:mando-release/mando-linux.tar.gz "$dist/Mando-linux-x86_64.tar.gz"
 
 export JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home
