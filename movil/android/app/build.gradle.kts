@@ -14,6 +14,8 @@ android {
         versionName = "0.1"
     }
     buildFeatures { compose = true }
+    // La OFL de Geist exige que su texto viaje con cada copia de las fuentes, también dentro del APK.
+    sourceSets["main"].assets.srcDir("../../../LICENSES")
     // La llave de los releases públicos la pasa publicar.sh; sin ella, release firma con la de debug.
     val keystore = System.getenv("MANDO_KEYSTORE")
     signingConfigs {
