@@ -260,7 +260,14 @@ fun RemoteScreen(link: Link, onForget: () -> Unit) {
     val currentSpeed by rememberUpdatedState(speed)
     val pointer = remember(pointerMode) {
         // calibración: con 1,5 cruzar una pantalla de ~1500 pt pide unos 23° de muñeca.
-        if (pointerMode) AirPointer(context) { dx, dy -> link.move(dx * currentSpeed * 2500f, dy * currentSpeed * 2500f) } else null
+        if (pointerMode) {
+            AirPointer(context) { dx, dy ->
+                val gain = currentSpeed * 2500f
+                // Quieto, el filtro igual entrega restos mínimos; mandarlos tendría al Mac
+                // creyendo que el teléfono sigue moviendo el cursor.
+                if (hypot(dx * gain, dy * gain) > 0.1f) link.move(dx * gain, dy * gain)
+            }
+        } else null
     }
     // Solo con la app al frente: en el bolsillo no debe mover nada.
     if (pointer != null) LifecycleResumeEffect(pointer) {

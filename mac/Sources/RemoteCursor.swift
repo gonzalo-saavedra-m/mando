@@ -15,7 +15,7 @@ final class RemoteCursor {
     private let panel: NSPanel
     private var restore: DispatchWorkItem?
     private var hidden = false
-    private var tip = CGPoint.zero
+    private var lastShow: TimeInterval = 0
 
     init(size: CGFloat) {
         self.size = size
@@ -31,16 +31,18 @@ final class RemoteCursor {
         let cid = CGSDefaultConnection()
         _ = CGSSetConnectionProperty(cid, cid, "SetsCursorInBackground" as CFString, kCFBooleanTrue)
 
-        // Nuestros propios mouseMoved también llegan acá; se distinguen porque caen en `tip`.
-        NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged, .rightMouseDragged]) { [weak self] event in
-            guard let self, hidden, let at = event.cgEvent?.location else { return }
-            if hypot(at.x - tip.x, at.y - tip.y) > 2 { end() }
+        // Nuestros propios mouseMoved también llegan acá, con retraso y sin marca confiable
+        // (macOS los reemite). Regla: con el teléfono mandando hace menos de 0,1 s, el
+        // movimiento es del teléfono; si no, es el mouse o trackpad físico.
+        NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged, .rightMouseDragged]) { [weak self] _ in
+            guard let self, hidden, ProcessInfo.processInfo.systemUptime - lastShow > 0.1 else { return }
+            end()
         }
     }
 
     /// `p` en coordenadas de Quartz (origen arriba a la izquierda de la pantalla principal).
     func show(at p: CGPoint) {
-        tip = p
+        lastShow = ProcessInfo.processInfo.systemUptime
         let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
         let scale = size / ArrowView.height
         let width = ArrowView.width * scale
