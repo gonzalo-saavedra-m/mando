@@ -12,7 +12,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -71,10 +70,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -97,16 +97,16 @@ class MainActivity : ComponentActivity() {
                 val current = link
                 if (current == null) {
                     ConnectScreen(
-                        savedHost = prefs.getString("host", "")!!,
-                        savedCode = prefs.getString("code", "")!!,
-                        onConnected = { host, code, connected ->
-                            prefs.edit().putString("host", host).putString("code", code).apply()
+                        saved = prefs.getString("pairing", null)?.let(Pairing::parse),
+                        onConnected = { pairing, connected ->
+                            prefs.edit().putString("pairing", pairing.raw).apply()
                             link = connected
                             pointer.start()
                         },
                     )
                 } else {
-                    RemoteScreen(current, pointer, onDisconnect = {
+                    RemoteScreen(current, pointer, onForget = {
+                        prefs.edit().remove("pairing").apply()
                         pointer.stop()
                         current.close()
                         link = null
@@ -159,68 +159,55 @@ suspend fun connect(host: String, code: String): Link? = withContext(Dispatchers
 
 data class Computer(val name: String, val host: String)
 
+/**
+ * Sin vínculo: pide escanear el QR del Mac. Con vínculo: se conecta solo, probando primero
+ * la IP que anuncia Bonjour con ese nombre (por si cambió) y después las del QR.
+ * Si Bonjour encuentra el Mac más tarde, vuelve a intentar.
+ */
 @Composable
-fun ConnectScreen(savedHost: String, savedCode: String, onConnected: (String, String, Link) -> Unit) {
-    var host by remember { mutableStateOf(savedHost) }
-    var code by remember { mutableStateOf(savedCode) }
-    var busy by remember { mutableStateOf(false) }
+fun ConnectScreen(saved: Pairing?, onConnected: (Pairing, Link) -> Unit) {
+    val context = LocalContext.current
+    var pairing by remember { mutableStateOf(saved) }
     var failed by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
+    var notMando by remember { mutableStateOf(false) }
     val computers = rememberComputers()
 
-    fun attempt() {
-        busy = true
+    LaunchedEffect(pairing, computers.toList()) {
+        val p = pairing ?: return@LaunchedEffect
         failed = false
-        scope.launch {
-            val normalized = normalizeCode(code)
-            val link = connect(host.trim(), normalized)
-            busy = false
-            if (link != null) onConnected(host.trim(), normalized, link) else failed = true
+        val hosts = (computers.filter { it.name == p.name }.map { it.host } + p.hosts).distinct()
+        for (host in hosts) {
+            connect(host, p.code)?.let { onConnected(p, it); return@LaunchedEffect }
         }
+        failed = true
     }
 
-    LaunchedEffect(Unit) { if (savedHost.isNotEmpty() && savedCode.isNotEmpty()) attempt() }
+    fun scan() {
+        notMando = false
+        val options = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
+        GmsBarcodeScanning.getClient(context, options).startScan().addOnSuccessListener { code ->
+            val scanned = code.rawValue?.let(Pairing::parse)
+            if (scanned == null) notMando = true else pairing = scanned
+        }
+    }
 
     Column(
         Modifier.safeDrawingPadding().padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text("Mando", style = MaterialTheme.typography.headlineLarge)
-        if (computers.isEmpty()) {
-            Text("Buscando Macs con Mando en esta red…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        computers.forEach { computer ->
-            Text(
-                computer.name,
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                    .background(
-                        if (computer.host == host) MaterialTheme.colorScheme.secondaryContainer
-                        else MaterialTheme.colorScheme.surfaceContainerHigh,
-                    )
-                    .clickable { host = computer.host }
-                    .padding(16.dp),
-            )
-        }
-        OutlinedTextField(
-            value = host, onValueChange = { host = it }, label = { Text("Dirección del Mac") },
-            singleLine = true, modifier = Modifier.fillMaxWidth(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-        )
-        OutlinedTextField(
-            value = code, onValueChange = { code = it }, label = { Text("Código") },
-            singleLine = true, modifier = Modifier.fillMaxWidth(),
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, imeAction = ImeAction.Go),
-            keyboardActions = KeyboardActions(onGo = { attempt() }),
-        )
-        if (failed) {
-            Text(
-                "El Mac no respondió. Revisa el código del menú de Mando y que ambos estén en la misma red.",
+        val p = pairing
+        when {
+            notMando -> Text("Ese QR no es de Mando.", color = MaterialTheme.colorScheme.error)
+            p == null -> Text("Abre Mando en el Mac y escanea el QR que aparece.")
+            failed -> Text(
+                "No se pudo conectar con ${p.name}. Revisa que esté encendido y en la misma red, o escanea su QR de nuevo.",
                 color = MaterialTheme.colorScheme.error,
             )
+            else -> Text("Conectando con ${p.name}…", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Button(onClick = ::attempt, enabled = !busy && host.isNotBlank() && code.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
-            Text(if (busy) "Conectando…" else "Conectar")
+        if (p == null || failed || notMando) {
+            Button(onClick = ::scan, modifier = Modifier.fillMaxWidth()) { Text("Escanear QR") }
         }
     }
 }
@@ -264,7 +251,7 @@ fun rememberComputers(): List<Computer> {
 }
 
 @Composable
-fun RemoteScreen(link: Link, pointer: AirPointer, onDisconnect: () -> Unit) {
+fun RemoteScreen(link: Link, pointer: AirPointer, onForget: () -> Unit) {
     var typing by remember { mutableStateOf(false) }
     var askPower by remember { mutableStateOf(false) }
 
@@ -276,7 +263,7 @@ fun RemoteScreen(link: Link, pointer: AirPointer, onDisconnect: () -> Unit) {
             Text("Mando", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
             IconButton(onClick = { typing = !typing }) { Icon(Icons.Filled.Keyboard, "Teclado") }
             IconButton(onClick = { askPower = true }) { Icon(Icons.Filled.PowerSettingsNew, "Apagar o suspender") }
-            IconButton(onClick = onDisconnect) { Icon(Icons.Filled.LinkOff, "Desconectar") }
+            IconButton(onClick = onForget) { Icon(Icons.Filled.LinkOff, "Desvincular este Mac") }
         }
         if (typing) TypingField(link)
         Pad(link, pointer, Modifier.weight(1f))

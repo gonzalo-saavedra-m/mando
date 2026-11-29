@@ -69,6 +69,3 @@ class Sealer(code: String) {
         return body + mac.doFinal(body).copyOf(8)
     }
 }
-
-/** Mayúsculas y sin guion ni espacios, igual que lo guarda el Mac. */
-fun normalizeCode(input: String) = input.uppercase().filter { it.isLetterOrDigit() }

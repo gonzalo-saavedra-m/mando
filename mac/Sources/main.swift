@@ -6,11 +6,12 @@ setvbuf(stdout, nil, _IOLBF, 0)
 let port: NWEndpoint.Port = 47123
 let defaults = UserDefaults.standard
 
-/// 8 caracteres sin ambiguos (0/O, 1/I/L): unos 40 bits.
+/// 128 bits al azar en hexadecimal. Viaja en el QR, así que nadie lo escribe a mano.
 func newCode() -> String {
-    let alphabet = Array("ABCDEFGHJKMNPQRSTUVWXYZ23456789")
-    let code = String((0..<8).map { _ in alphabet.randomElement()! })
+    var rng = SystemRandomNumberGenerator()
+    let code = (0..<16).map { _ in String(format: "%02x", UInt8.random(in: 0...255, using: &rng)) }.joined()
     defaults.set(code, forKey: "code")
+    defaults.set(false, forKey: "paired")
     return code
 }
 
@@ -20,6 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Puntos por radián, por pantalla: en una tele lejana conviene otro valor que en el notebook.
     private var sensitivities = defaults.dictionary(forKey: "sensitivities") as? [String: Double] ?? [:]
     private let menu = NSMenu()
+    private let pairing = PairingWindow()
     private var code = defaults.string(forKey: "code") ?? newCode()
     private lazy var sealer = Sealer(code: code)
     private var listener: NWListener!
@@ -30,6 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.delegate = self
         status.menu = menu
         listen()
+        if !defaults.bool(forKey: "paired") { pairing.show(code: code) }
     }
 
     private func listen() {
@@ -49,6 +52,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let data, let packet = sealer.open(data) {
                 if packet.type == 7 {
                     connection.send(content: sealer.seal(seq: packet.seq, type: 7), completion: .idempotent)
+                    defaults.set(true, forKey: "paired")
+                    pairing.close()
                 }
                 handle(packet)
             }
@@ -76,9 +81,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func buildMenu() {
         menu.removeAllItems()
         let display = Display.at(Actions.cursor)
-        let shown = "\(code.prefix(4))-\(code.suffix(4))"
-        menu.addItem(NSMenuItem(title: "Código: \(shown)", action: nil, keyEquivalent: ""))
-        menu.addItem(item("Nuevo código", #selector(regenerate)))
+        menu.addItem(item("Conectar teléfono…", #selector(showPairing)))
+        menu.addItem(item("Desvincular teléfonos", #selector(regenerate)))
         menu.addItem(.separator())
         menu.addItem(slider("Tamaño del puntero", value: Double(pointer.size), range: 24...240, action: #selector(cursorSizeChanged)))
         menu.addItem(slider("Sensibilidad en \(display.name)", value: sensitivities[display.key] ?? 2500,
@@ -110,10 +114,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return item
     }
 
+    @objc private func showPairing() { pairing.show(code: code) }
+
+    /// Código nuevo: los teléfonos vinculados dejan de funcionar hasta escanear el QR nuevo.
     @objc private func regenerate() {
         code = newCode()
         sealer = Sealer(code: code)
-        buildMenu()
+        pairing.show(code: code)
     }
 
     @objc private func cursorSizeChanged(_ s: NSSlider) {

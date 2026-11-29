@@ -11,7 +11,13 @@ Cada paquete, en orden de red (big endian):
 | n | carga según el tipo |
 | 8 | primeros 8 bytes de HMAC-SHA256(clave, todo lo anterior) |
 
-La clave es SHA-256 de `"mando:" + código`, donde el código son los 8 caracteres que muestra el Mac en la barra de menú.
+La clave es SHA-256 de `"mando:" + código`. El código son 32 caracteres hexadecimales al azar que el Mac genera y entrega por QR.
+
+## Emparejamiento
+
+El Mac muestra un QR con `mando://pair?n=<nombre>&h=<ip>,<ip>&c=<código>`: su nombre de Bonjour, sus IPv4 de wifi y ethernet, y el código. El teléfono lo guarda y en cada conexión prueba primero la IP que anuncia Bonjour con ese nombre y después las del QR. "Desvincular teléfonos" en el Mac genera un código nuevo e invalida los teléfonos anteriores.
+
+## Paquetes
 
 El Mac descarta paquetes con HMAC inválido, con `seq` menor o igual al último aceptado o con `seq` a más de 30 s de su reloj (evita repeticiones).
 
