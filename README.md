@@ -1,8 +1,43 @@
 # Mando
 
-Control del computador desde el teléfono: puntero apuntando con el teléfono, clic, scroll, teclado, multimedia, volumen y apagado. El protocolo está en [PROTOCOLO.md](PROTOCOLO.md).
+Control del computador desde el teléfono: touchpad, clic, scroll, teclado, multimedia, volumen y apagado. El protocolo está en [PROTOCOLO.md](PROTOCOLO.md).
 
 Hay un programa nativo por sistema, sin código compartido: `escritorio/` (Mac, Linux y Windows) y `movil/` (Android e iOS). Lo único común es el protocolo. Cada implementación tiene un test que compara sus paquetes con [protocolo/vectores.txt](protocolo/vectores.txt). Si cambias el protocolo, regenera los vectores con `python3 protocolo/generar.py > protocolo/vectores.txt` y los tests de todas fallan hasta que se pongan al día.
+
+## Instalar
+
+Descarga lo que necesitas desde [Releases](https://github.com/gonzalo-saavedra-m/mando/releases/latest): una app para el computador y otra para el teléfono. Los dos tienen que estar en la misma red wifi. Ninguna está firmada por Apple, Microsoft ni Google, así que cada sistema avisa la primera vez.
+
+**1. En el computador**
+
+- **Mac** (`Mando-mac.zip`, Mac con chip Apple): descomprime y mueve Mando a Aplicaciones. Al abrirla, macOS dice que no puede verificar al desarrollador: ve a Ajustes > Privacidad y seguridad y aprieta "Abrir igualmente". Después pide permiso de Accesibilidad (Ajustes > Privacidad y seguridad > Accesibilidad); sin él el teléfono conecta pero el puntero no se mueve. Mando queda como un ícono en la barra de menú.
+- **Windows** (`Mando-windows.exe`, Windows 10 o 11): ábrelo. SmartScreen avisa: "Más información" > "Ejecutar de todas formas". Cuando el firewall pregunte, permite el acceso en redes privadas. Mando queda como un ícono en la bandeja, junto a la hora.
+- **Linux** (`Mando-linux-x86_64.tar.gz`, Ubuntu 24.04 con GNOME): descomprime y corre `./instalar.sh` dentro de la carpeta. Pide la clave de sudo una vez para dar permiso de mover el puntero. Queda en el lanzador como Mando y arranca solo al iniciar sesión.
+
+Al abrirla por primera vez aparece una ventana con un código QR.
+
+**2. En el teléfono**
+
+- **Android** (`Mando-android.apk`): descárgalo desde el teléfono y ábrelo. Android pide permitir instalar apps de esa fuente (el navegador o Archivos); acepta y vuelve a abrir el APK.
+- **iPhone**: todavía no hay versión para descargar, porque instalarla en un iPhone pide una cuenta de desarrollador de Apple. Se puede compilar para el simulador (ver iOS más abajo).
+
+**3. Vincular**
+
+Abre Mando en el teléfono, toca "Escanear QR" y apunta a la ventana del computador. Se conecta solo y la ventana se cierra. Para vincular otro teléfono, abre "Conectar teléfono…" en el menú de Mando (en Linux, abre Mando desde el lanzador): cada teléfono escanea su propio QR.
+
+**4. Usar**
+
+- Un dedo mueve el puntero; tocar es clic y tocar con dos dedos es clic derecho.
+- Dos dedos desplazan, y al soltarlos el desplazamiento sigue un poco, como en un touchpad.
+- Tocar dos veces y arrastrar mantiene el clic apretado (para seleccionar o mover ventanas).
+- Tres dedos hacia arriba o a los lados hacen lo mismo que en el touchpad de ese sistema; la app del teléfono lo explica en su hoja de gestos.
+- El dock de abajo tiene el teclado, anterior, play/pausa y siguiente. Los botones de volumen del teléfono Android controlan el volumen del computador.
+
+Si no conecta: revisa que los dos estén en la misma red wifi y que Mando esté abierto en el computador. En Windows, la red de la casa tiene que estar como privada.
+
+## Compilar
+
+Cada carpeta se compila por separado; `./publicar.sh v0.1.0` compila Mac, Windows, Linux y Android y los sube como release (Android se firma con la llave de `~/.config/mando-firma`).
 
 ## Ícono
 
@@ -72,3 +107,7 @@ movil/ios/build.sh --run   # compila para el simulador, lo enciende y abre Mando
 Pide iOS 26: las barras, el menú y el vidrio son los del sistema. No hay proyecto de Xcode: `build.sh` compila con `swiftc` y arma el `.app` a mano, igual que en el Mac. El simulador no tiene cámara, así que se vincula abriendo el enlace del QR: `xcrun simctl openurl booted 'mando://pair?…'`. En un iPhone sirve tanto el botón "Escanear QR" como la cámara del sistema, que abre el enlace en Mando. Desde el simulador el Mac está en `127.0.0.1`.
 
 A diferencia de Android, los botones de volumen del iPhone no controlan el volumen del computador: iOS no deja que una app los use.
+
+## Licencia
+
+MIT. Ver [LICENSE](LICENSE).
