@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -53,6 +54,7 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.runtime.Composable
@@ -79,7 +81,6 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.google.mlkit.vision.barcode.common.Barcode
@@ -332,43 +333,33 @@ fun RemoteScreen(link: Link, onForget: () -> Unit) {
 }
 
 /**
- * Touchpad. Un dedo mueve el cursor, dos dedos desplazan. Tocar es clic; mantener sin moverse
- * o tocar con dos dedos es clic derecho. Envía al Mac el movimiento final en puntos de pantalla.
+ * Touchpad. Un dedo mueve el cursor, dos dedos desplazan. Tocar la mitad izquierda es clic y
+ * la derecha clic derecho, como las zonas de un trackpad. Envía al Mac el movimiento final en
+ * puntos de pantalla. En modo puntero, con un dedo encima el giroscopio no mueve el cursor.
  */
 @Composable
 fun Pad(link: Link, speed: Float, pointer: AirPointer?, modifier: Modifier) {
     val haptic = LocalHapticFeedback.current
     val currentSpeed by rememberUpdatedState(speed)
     val currentPointer by rememberUpdatedState(pointer)
-    Box(
+    Row(
         modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .pointerInput(Unit) {
                 val slop = viewConfiguration.touchSlop
-                val longPress = viewConfiguration.longPressTimeoutMillis
                 awaitEachGesture {
-                    awaitFirstDown()
+                    val down = awaitFirstDown()
                     currentPointer?.frozen = true
                     var travel = 0f
                     var fingers = 1
-                    var rightClicked = false
                     do {
-                        val waitingLongPress = !rightClicked && fingers == 1 && travel < slop
-                        val event = if (waitingLongPress) {
-                            withTimeoutOrNull(longPress) { awaitPointerEvent() }
-                        } else awaitPointerEvent()
-                        if (event == null) {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            link.click(right = true)
-                            rightClicked = true
-                            continue
-                        }
+                        val event = awaitPointerEvent()
                         val pressed = event.changes.filter { it.pressed }
                         fingers = maxOf(fingers, pressed.size)
                         if (pressed.isNotEmpty()) {
                             val delta = pressed.fold(Offset.Zero) { sum, c -> sum + c.positionChange() } / pressed.size.toFloat()
                             travel += delta.getDistance()
-                            if (travel >= slop && !rightClicked) {
+                            if (travel >= slop) {
                                 val dx = delta.x.toDp().value
                                 val dy = delta.y.toDp().value
                                 if (fingers >= 2) {
@@ -383,21 +374,21 @@ fun Pad(link: Link, speed: Float, pointer: AirPointer?, modifier: Modifier) {
                             }
                         }
                         event.changes.forEach { it.consume() }
-                    } while (event == null || event.changes.any { it.pressed })
+                    } while (event.changes.any { it.pressed })
                     currentPointer?.frozen = false
-                    if (!rightClicked && travel < slop) {
+                    if (travel < slop) {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        link.click(right = fingers >= 2)
+                        link.click(right = down.position.x > size.width / 2)
                     }
                 }
             },
-        contentAlignment = Alignment.Center,
     ) {
-        Text(
-            "Toca para clic, mantén para clic derecho\nDos dedos para desplazar",
-            textAlign = TextAlign.Center,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        listOf("Clic", "Clic derecho").forEachIndexed { i, label ->
+            if (i == 1) VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.BottomCenter) {
+                Text(label, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
     }
 }
 
