@@ -4,6 +4,10 @@ Control del computador desde el teléfono: puntero apuntando con el teléfono, c
 
 Hay un programa nativo por sistema, sin código compartido: `escritorio/` (Mac, Linux y Windows) y `movil/` (Android e iOS). Lo único común es el protocolo. Cada implementación tiene un test que compara sus paquetes con [protocolo/vectores.txt](protocolo/vectores.txt). Si cambias el protocolo, regenera los vectores con `python3 protocolo/generar.py > protocolo/vectores.txt` y los tests de todas fallan hasta que se pongan al día.
 
+## Ícono
+
+`python3 icono/generar.py` dibuja el ícono con Pillow y escribe el de cada plataforma (`.icns`, `.ico`, PNG de Linux, capas de Android y catálogo de iOS). Los archivos generados se versionan, así que los build no piden Python. Para cambiar el dibujo se edita solo ese script.
+
 ## Mac
 
 ```sh

@@ -1,0 +1,2 @@
+// Ícono del exe, la bandeja y las ventanas; lo genera icono/generar.py. 1 = IDI_MANDO de mando.h.
+1 ICON "Mando.ico"

@@ -8,6 +8,8 @@ mkdir -p "$app"
 xcrun -sdk iphonesimulator swiftc -O -swift-version 5 -parse-as-library \
     -target "$(uname -m)-apple-ios26.0-simulator" -o "$app/Mando" Sources/*.swift
 cp Info.plist "$app/"
+xcrun actool Assets.xcassets --compile "$app" --platform iphonesimulator --minimum-deployment-target 26.0 \
+    --app-icon AppIcon --output-partial-info-plist build/assets.plist --output-format human-readable-text >/dev/null
 codesign --force --sign - "$app"
 echo "listo: $(pwd)/$app"
 

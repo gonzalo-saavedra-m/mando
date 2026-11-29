@@ -5,6 +5,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#define IDI_MANDO 1 // id del ícono en Mando.rc
+
 void actions_move(float dx, float dy);
 void actions_click(bool right);
 void actions_button(bool down);

@@ -249,7 +249,8 @@ static void unannounce(void) {
 
 static void tray(HWND hwnd, DWORD action) {
     NOTIFYICONDATAW nid = {.cbSize = sizeof nid, .hWnd = hwnd, .uID = 1, .uFlags = NIF_ICON | NIF_TIP | NIF_MESSAGE,
-                           .uCallbackMessage = WM_TRAY, .hIcon = LoadIconW(NULL, IDI_APPLICATION)};
+                           .uCallbackMessage = WM_TRAY, .hIcon = LoadImageW(GetModuleHandleW(NULL), MAKEINTRESOURCEW(IDI_MANDO), IMAGE_ICON,
+                                                 GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_SHARED)};
     wcscpy(nid.szTip, L"Mando");
     Shell_NotifyIconW(action, &nid);
 }
@@ -322,7 +323,8 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prev, LPSTR cmd, int show) {
     load_phones();
 
     taskbar_created = RegisterWindowMessageW(L"TaskbarCreated");
-    WNDCLASSW wc = {.lpfnWndProc = proc, .hInstance = instance, .lpszClassName = L"Mando"};
+    WNDCLASSW wc = {.lpfnWndProc = proc, .hInstance = instance, .lpszClassName = L"Mando",
+                    .hIcon = LoadIconW(instance, MAKEINTRESOURCEW(IDI_MANDO))};
     RegisterClassW(&wc);
     // Ventana oculta normal (no HWND_MESSAGE): las de solo mensajes no reciben TaskbarCreated.
     HWND hwnd = CreateWindowExW(0, L"Mando", L"Mando", WS_OVERLAPPED, 0, 0, 0, 0, NULL, NULL, instance, NULL);

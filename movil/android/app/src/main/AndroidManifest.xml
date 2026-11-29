@@ -2,6 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
     <application
+        android:icon="@mipmap/ic_launcher"
         android:label="Mando"
         android:theme="@android:style/Theme.Material.NoActionBar">
         <!-- Baja el escáner de QR al instalar, no al primer uso. -->

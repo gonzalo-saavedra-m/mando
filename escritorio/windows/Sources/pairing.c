@@ -92,7 +92,7 @@ void pairing_show(const wchar_t *name, const char *code) {
     static bool registered;
     if (!registered) {
         WNDCLASSW wc = {.lpfnWndProc = proc, .hInstance = GetModuleHandleW(NULL), .lpszClassName = L"MandoQR",
-                        .hCursor = LoadCursorW(NULL, IDC_ARROW), .hIcon = LoadIconW(NULL, IDI_APPLICATION)};
+                        .hCursor = LoadCursorW(NULL, IDC_ARROW), .hIcon = LoadIconW(GetModuleHandleW(NULL), MAKEINTRESOURCEW(IDI_MANDO))};
         registered = RegisterClassW(&wc) != 0;
     }
     // Siempre encima, como la del Mac: al arrancar con Windows no siempre logra quedar al frente.

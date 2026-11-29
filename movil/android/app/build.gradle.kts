@@ -14,11 +14,21 @@ android {
         versionName = "0.1"
     }
     buildFeatures { compose = true }
+    // La llave de los releases públicos la pasa publicar.sh; sin ella, release firma con la de debug.
+    val keystore = System.getenv("MANDO_KEYSTORE")
+    signingConfigs {
+        if (keystore != null) create("publica") {
+            storeFile = file(keystore)
+            storePassword = System.getenv("MANDO_KEYSTORE_PASSWORD")
+            keyAlias = "mando"
+            keyPassword = System.getenv("MANDO_KEYSTORE_PASSWORD")
+        }
+    }
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (keystore != null) "publica" else "debug")
         }
     }
 }

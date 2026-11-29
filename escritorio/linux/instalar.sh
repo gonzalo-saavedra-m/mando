@@ -14,7 +14,10 @@ if [ "$(cat "$rules" 2>/dev/null)" != "$rule" ]; then
 fi
 
 bin="$HOME/.local/bin/mando"
-mkdir -p "$HOME/.local/bin" "$HOME/.local/share/applications" "$HOME/.config/autostart"
+icons="$HOME/.local/share/icons/hicolor"
+mkdir -p "$HOME/.local/bin" "$HOME/.local/share/applications" "$HOME/.config/autostart" "$icons/256x256/apps"
+cp mando.png "$icons/256x256/apps/local.mando.Mando.png"
+gtk-update-icon-cache -q -t "$icons" 2>/dev/null || true # sin caché GNOME igual lo encuentra, solo más lento
 # Copia y rename: no falla aunque la versión anterior esté corriendo.
 cp build/mando "$bin.new" && mv "$bin.new" "$bin"
 
@@ -25,7 +28,7 @@ Type=Application
 Name=Mando
 Comment=Control remoto del computador desde el teléfono
 Exec=$bin${1:+ $1}
-Icon=input-mouse
+Icon=local.mando.Mando
 Terminal=false
 DESKTOP
 }
