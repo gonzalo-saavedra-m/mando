@@ -15,7 +15,7 @@ La clave es SHA-256 de `"mando:" + código`. El código son 32 caracteres hexade
 
 ## Emparejamiento
 
-El Mac muestra un QR con `mando://pair?n=<nombre>&h=<ip>,<ip>&c=<código>`: su nombre de Bonjour, sus IPv4 de wifi y ethernet, y el código. El teléfono lo guarda y en cada conexión prueba primero la IP que anuncia Bonjour con ese nombre y después las del QR. "Desvincular teléfonos" en el Mac genera un código nuevo e invalida los teléfonos anteriores.
+El Mac muestra un QR con `mando://pair?n=<nombre>&h=<ip>,<ip>&c=<código>&o=<sistema>`: su nombre de Bonjour, sus IPv4 de wifi y ethernet, el código y su sistema (`mac`, `windows` o `linux`; sin `o` es `mac`). El teléfono usa el sistema para imitar su touchpad. El teléfono lo guarda y en cada conexión prueba primero la IP que anuncia Bonjour con ese nombre y después las del QR. Cada teléfono tiene su propio código: el QR trae uno que ningún otro teléfono usa, y desvincular un teléfono desde el menú del Mac borra solo su código.
 
 ## Paquetes
 
@@ -29,7 +29,8 @@ El Mac descarta paquetes con HMAC inválido, con `seq` menor o igual al último 
 | 4 | tecla | `u8` 0 play/pausa, 1 siguiente, 2 anterior, 3 subir volumen, 4 bajar volumen, 5 silencio, 6 borrar, 7 enter |
 | 5 | texto | UTF-8 |
 | 6 | energía | `u8` 0 suspender, 1 apagar |
-| 7 | hola | vacío; el Mac responde con un paquete `hola` firmado con el mismo `seq` |
+| 7 | hola | UTF-8: nombre del teléfono, que el Mac muestra en su menú. El Mac responde con el mismo paquete (mismo `seq` y carga) firmado por él |
 | 8 | botón | `u8` 1 presiona el botón izquierdo, 0 lo suelta (arrastrar); el Mac lo suelta solo tras 5 s sin paquetes |
+| 9 | gesto | `u8` deslizar con tres dedos: 0 arriba, 1 abajo, 2 izquierda, 3 derecha. Cada computador lo traduce a su gesto (en el Mac: arriba Mission Control, a los lados cambia de escritorio) |
 
-Los paquetes discretos (clic, tecla, texto, energía, botón) se mandan 3 veces seguidas con el mismo `seq`; el Mac acepta el primero y descarta los duplicados.
+Los paquetes discretos (clic, tecla, texto, energía, botón, gesto) se mandan 3 veces seguidas con el mismo `seq`; el Mac acepta el primero y descarta los duplicados.

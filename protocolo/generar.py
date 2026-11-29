@@ -11,7 +11,7 @@ KEY = hashlib.sha256(b"mando:" + CODE.encode()).digest()
 
 # (descripción, seq, tipo, carga) según la tabla de PROTOCOLO.md.
 PACKETS = [
-    ("hola", 1700000000000000, 7, b""),
+    ("hola Pixel 8", 1700000000000000, 7, "Pixel 8".encode()),
     ("mover 1.5 -2", 1700000000000001, 1, struct.pack(">ff", 1.5, -2.0)),
     ("clic derecho", 1700000000000002, 2, bytes([1])),
     ("scroll 0 -12.25", 1700000000000003, 3, struct.pack(">ff", 0.0, -12.25)),
@@ -19,6 +19,7 @@ PACKETS = [
     ("texto hola ñ", 1700000000000005, 5, "hola ñ".encode()),
     ("energía suspender", 1700000000000006, 6, bytes([0])),
     ("botón presionado", 1700000000000007, 8, bytes([1])),
+    ("gesto arriba", 1700000000000008, 9, bytes([0])),
 ]
 
 print("# Paquetes de referencia del protocolo (PROTOCOLO.md). Cada implementación tiene un test que los compara byte a byte.")

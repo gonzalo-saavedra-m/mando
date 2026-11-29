@@ -34,9 +34,10 @@ final class Sealer {
         return Packet(seq: seq, type: body[8], payload: Array(body[9...]))
     }
 
-    func seal(seq: UInt64, type: UInt8) -> Data {
+    func seal(seq: UInt64, type: UInt8, payload: [UInt8] = []) -> Data {
         var body = (0..<8).map { UInt8(truncatingIfNeeded: seq >> (56 - 8 * $0)) }
         body.append(type)
+        body += payload
         return Data(body + tag(body[...]))
     }
 

@@ -21,7 +21,7 @@ for line in lines.dropFirst() {
     tampered[9] ^= 1
     let ok = opened?.seq == seq && opened?.type == UInt8(f[1])! && opened?.payload == bytes(f[2])
         && Sealer(code: lines[0]).open(tampered, now: seq) == nil
-        && (UInt8(f[1])! != 7 || sealer.seal(seq: seq, type: 7) == packet)
+        && (UInt8(f[1])! != 7 || sealer.seal(seq: seq, type: 7, payload: bytes(f[2])) == packet)
     if !ok { failures += 1; print("falla: \(line)") }
 }
 // Repetir el último paquete debe rechazarse.
