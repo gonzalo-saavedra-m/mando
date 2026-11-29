@@ -3,63 +3,64 @@ package local.mando
 import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
-import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.consumeWindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.VolumeDown
-import androidx.compose.material.icons.automirrored.filled.VolumeOff
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.PlayCircle
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.filled.TouchApp
+import androidx.compose.material.icons.outlined.Bedtime
+import androidx.compose.material.icons.outlined.Keyboard
+import androidx.compose.material.icons.outlined.PowerSettingsNew
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Typography
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -71,10 +72,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.KeyEventType
@@ -84,8 +90,12 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.google.mlkit.vision.barcode.common.Barcode
@@ -94,6 +104,8 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.dropWhile
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.net.InetAddress
@@ -102,30 +114,35 @@ import androidx.compose.ui.input.key.Key as ComposeKey
 
 const val PORT = 47123
 
+/** Un Mac vinculado con su canal abierto. */
+class Session(val pairing: Pairing, val link: Link)
+
 class MainActivity : ComponentActivity() {
-    private var link by mutableStateOf<Link?>(null)
+    private var session by mutableStateOf<Session?>(null)
     private val prefs by lazy { getSharedPreferences("mando", MODE_PRIVATE) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // El tema es siempre oscuro, así que los íconos del sistema van claros aunque el teléfono esté en modo claro.
+        val bars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContent {
             MandoTheme {
-                val current = link
+                val current = session
                 if (current == null) {
                     ConnectScreen(
                         saved = prefs.getString("pairing", null)?.let(Pairing::parse),
-                        onConnected = { pairing, connected ->
+                        onConnected = { pairing, link ->
                             prefs.edit().putString("pairing", pairing.raw).apply()
-                            link = connected
+                            session = Session(pairing, link)
                         },
                     )
                 } else {
                     RemoteScreen(current, onForget = {
                         prefs.edit().remove("pairing").apply()
-                        current.close()
-                        link = null
+                        current.link.close()
+                        session = null
                     })
                 }
             }
@@ -134,7 +151,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        link?.close()
+        session?.link?.close()
     }
 
     // Los botones de volumen del teléfono manejan el volumen del Mac mientras hay conexión.
@@ -144,17 +161,55 @@ class MainActivity : ComponentActivity() {
             KeyEvent.KEYCODE_VOLUME_DOWN -> Key.VOLUME_DOWN
             else -> null
         }
-        val current = link ?: return super.onKeyDown(keyCode, event)
+        val current = session ?: return super.onKeyDown(keyCode, event)
         if (key == null) return super.onKeyDown(keyCode, event)
-        current.key(key)
+        current.link.key(key)
         return true
     }
 }
 
+// Paleta zinc, como shadcn: un tema oscuro fijo en vez de los colores dinámicos del sistema.
+private val Zinc950 = Color(0xFF09090B)
+private val Zinc925 = Color(0xFF0F0F11)
+private val Zinc900 = Color(0xFF18181B)
+private val Zinc800 = Color(0xFF27272A)
+private val Zinc700 = Color(0xFF3F3F46)
+private val Zinc400 = Color(0xFFA1A1AA)
+private val Zinc50 = Color(0xFFFAFAFA)
+private val Lime = Color(0xFFA3E635)
+private val Red = Color(0xFFF87171)
+
+private fun geist(weight: Int) =
+    Font(R.font.geist, FontWeight(weight), variationSettings = FontVariation.Settings(FontVariation.weight(weight)))
+
+private val Geist = FontFamily(geist(400), geist(500), geist(600))
+private val GeistMono = FontFamily(
+    Font(R.font.geist_mono, FontWeight.Normal, variationSettings = FontVariation.Settings(FontVariation.weight(400))),
+)
+
+private fun Typography.withFamily(f: FontFamily) = Typography(
+    displayLarge.copy(fontFamily = f), displayMedium.copy(fontFamily = f), displaySmall.copy(fontFamily = f),
+    headlineLarge.copy(fontFamily = f), headlineMedium.copy(fontFamily = f), headlineSmall.copy(fontFamily = f),
+    titleLarge.copy(fontFamily = f), titleMedium.copy(fontFamily = f), titleSmall.copy(fontFamily = f),
+    bodyLarge.copy(fontFamily = f), bodyMedium.copy(fontFamily = f), bodySmall.copy(fontFamily = f),
+    labelLarge.copy(fontFamily = f), labelMedium.copy(fontFamily = f), labelSmall.copy(fontFamily = f),
+)
+
 @Composable
 fun MandoTheme(content: @Composable () -> Unit) {
-    val scheme = if (Build.VERSION.SDK_INT >= 31) dynamicDarkColorScheme(LocalContext.current) else darkColorScheme()
-    MaterialTheme(colorScheme = scheme) { Surface(Modifier.fillMaxSize(), content = content) }
+    val scheme = darkColorScheme(
+        primary = Zinc50, onPrimary = Zinc950,
+        secondaryContainer = Zinc800, onSecondaryContainer = Zinc50,
+        background = Zinc950, onBackground = Zinc50,
+        surface = Zinc950, onSurface = Zinc50, onSurfaceVariant = Zinc400,
+        surfaceContainerLow = Zinc950, surfaceContainer = Zinc900, surfaceContainerHigh = Zinc900,
+        surfaceContainerHighest = Zinc800,
+        outline = Zinc700, outlineVariant = Zinc800,
+        error = Red,
+    )
+    MaterialTheme(colorScheme = scheme, typography = Typography().withFamily(Geist)) {
+        Surface(Modifier.fillMaxSize(), content = content)
+    }
 }
 
 /** `null` si no hay respuesta: host inalcanzable o código incorrecto (el Mac no responde a firmas inválidas). */
@@ -213,7 +268,9 @@ fun ConnectScreen(saved: Pairing?, onConnected: (Pairing, Link) -> Unit) {
             else -> Text("Conectando con ${p.name}…", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (p == null || failed || notMando) {
-            Button(onClick = ::scan, modifier = Modifier.fillMaxWidth()) { Text("Escanear QR") }
+            Button(onClick = ::scan, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp)) {
+                Text("Escanear QR")
+            }
         }
     }
 }
@@ -256,83 +313,136 @@ fun rememberComputers(): List<Computer> {
     return found
 }
 
-enum class Tab(val label: String, val icon: ImageVector) {
-    TOUCHPAD("Touchpad", Icons.Filled.TouchApp),
-    MEDIA("Multimedia", Icons.Filled.PlayCircle),
-    SETTINGS("Ajustes", Icons.Filled.Settings),
+/** El pad ocupa casi todo; abajo flota el dock, o el campo de texto mientras el teclado está abierto. */
+@Composable
+fun RemoteScreen(session: Session, onForget: () -> Unit) {
+    val link = session.link
+    val prefs = LocalContext.current.getSharedPreferences("mando", Context.MODE_PRIVATE)
+    var speed by remember { mutableFloatStateOf(prefs.getFloat("speed", 1.5f)) }
+    var typing by remember { mutableStateOf(false) }
+    var settings by remember { mutableStateOf(false) }
+
+    Column(
+        Modifier.safeDrawingPadding().padding(horizontal = 16.dp).padding(bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(Modifier.height(56.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(8.dp).background(Lime, CircleShape))
+            Spacer(Modifier.width(10.dp))
+            Text(session.pairing.name, style = MaterialTheme.typography.titleMedium)
+        }
+        Box(Modifier.weight(1f)) {
+            Pad(link, speed, Modifier.fillMaxSize())
+            val bottom = Modifier.align(Alignment.BottomCenter).padding(12.dp)
+            if (typing) {
+                TypingField(link, onClose = { typing = false }, bottom)
+            } else {
+                Dock(link, onKeyboard = { typing = true }, onSettings = { settings = true }, bottom)
+            }
+        }
+    }
+    if (settings) {
+        SettingsSheet(
+            link, speed,
+            onSpeed = { speed = it },
+            onSpeedDone = { prefs.edit().putFloat("speed", speed).apply() },
+            onForget = onForget,
+            onDismiss = { settings = false },
+        )
+    }
 }
 
 @Composable
-fun RemoteScreen(link: Link, onForget: () -> Unit) {
-    var tab by remember { mutableStateOf(Tab.TOUCHPAD) }
-    val prefs = LocalContext.current.getSharedPreferences("mando", Context.MODE_PRIVATE)
-    var speed by remember { mutableFloatStateOf(prefs.getFloat("speed", 1.5f)) }
-
-    Scaffold(
-        bottomBar = {
-            NavigationBar {
-                Tab.entries.forEach {
-                    NavigationBarItem(
-                        selected = tab == it, onClick = { tab = it },
-                        icon = { Icon(it.icon, null) }, label = { Text(it.label) },
-                    )
-                }
+fun Dock(link: Link, onKeyboard: () -> Unit, onSettings: () -> Unit, modifier: Modifier) {
+    Surface(
+        modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = Zinc900.copy(alpha = 0.92f),
+        border = BorderStroke(1.dp, Zinc700),
+        shadowElevation = 12.dp,
+    ) {
+        Row(Modifier.padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            DockButton(Icons.Outlined.Keyboard, "Teclado", onKeyboard)
+            DockDivider()
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                DockButton(Icons.Rounded.SkipPrevious, "Anterior") { link.key(Key.PREVIOUS) }
+                FilledIconButton(
+                    onClick = { link.key(Key.PLAY_PAUSE) },
+                    modifier = Modifier.width(64.dp).height(52.dp),
+                    shape = RoundedCornerShape(12.dp),
+                ) { Icon(Icons.Rounded.PlayArrow, "Reproducir o pausar") }
+                DockButton(Icons.Rounded.SkipNext, "Siguiente") { link.key(Key.NEXT) }
             }
-        },
-    ) { padding ->
-        Column(
-            Modifier.padding(padding).consumeWindowInsets(padding).imePadding().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            when (tab) {
-                Tab.TOUCHPAD -> {
-                    Pad(link, speed, Modifier.weight(1f))
-                    TypingField(link)
-                }
-                Tab.MEDIA -> MediaControls(link, Modifier.weight(1f))
-                Tab.SETTINGS -> Settings(
-                    link, speed,
-                    onSpeed = { speed = it },
-                    onSpeedDone = { prefs.edit().putFloat("speed", speed).apply() },
-                    onForget = onForget,
-                )
-            }
+            DockDivider()
+            DockButton(Icons.Outlined.Tune, "Ajustes", onSettings)
         }
     }
 }
 
 @Composable
-fun MediaControls(link: Link, modifier: Modifier) {
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterVertically)) {
-        ButtonRow(
-            Icons.Filled.SkipPrevious to { link.key(Key.PREVIOUS) },
-            Icons.Filled.PlayArrow to { link.key(Key.PLAY_PAUSE) },
-            Icons.Filled.SkipNext to { link.key(Key.NEXT) },
-            descriptions = listOf("Anterior", "Reproducir o pausar", "Siguiente"),
-        )
-        ButtonRow(
-            Icons.AutoMirrored.Filled.VolumeOff to { link.key(Key.MUTE) },
-            Icons.AutoMirrored.Filled.VolumeDown to { link.key(Key.VOLUME_DOWN) },
-            Icons.AutoMirrored.Filled.VolumeUp to { link.key(Key.VOLUME_UP) },
-            descriptions = listOf("Silenciar", "Bajar volumen", "Subir volumen"),
+private fun DockButton(icon: ImageVector, description: String, onClick: () -> Unit) {
+    IconButton(onClick = onClick, modifier = Modifier.size(52.dp), shape = RoundedCornerShape(12.dp)) {
+        Icon(icon, description)
+    }
+}
+
+@Composable
+private fun DockDivider() = VerticalDivider(Modifier.height(28.dp), color = Zinc700)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsSheet(
+    link: Link,
+    speed: Float,
+    onSpeed: (Float) -> Unit,
+    onSpeedDone: () -> Unit,
+    onForget: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var askShutdown by remember { mutableStateOf(false) }
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Zinc950, shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)) {
+        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+            Column {
+                Row {
+                    Text("Velocidad del cursor", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "%.1f×".format(speed),
+                        style = TextStyle(fontFamily = GeistMono),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Slider(value = speed, valueRange = 0.5f..5f, onValueChange = onSpeed, onValueChangeFinished = onSpeedDone)
+            }
+            Column(Modifier.clip(RoundedCornerShape(12.dp)).border(1.dp, Zinc800, RoundedCornerShape(12.dp))) {
+                SheetRow(Icons.Outlined.Bedtime, "Suspender", Zinc50) { link.power(shutdown = false); onDismiss() }
+                HorizontalDivider(color = Zinc800)
+                SheetRow(Icons.Outlined.PowerSettingsNew, "Apagar", Red) { askShutdown = true }
+            }
+            TextButton(onClick = onForget, modifier = Modifier.fillMaxWidth()) {
+                Text("Desvincular este Mac", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+    if (askShutdown) {
+        AlertDialog(
+            onDismissRequest = { askShutdown = false },
+            title = { Text("¿Apagar el Mac?") },
+            confirmButton = { TextButton(onClick = { link.power(shutdown = true); askShutdown = false; onDismiss() }) { Text("Apagar") } },
+            dismissButton = { TextButton(onClick = { askShutdown = false }) { Text("Cancelar") } },
         )
     }
 }
 
 @Composable
-fun Settings(link: Link, speed: Float, onSpeed: (Float) -> Unit, onSpeedDone: () -> Unit, onForget: () -> Unit) {
-    var askPower by remember { mutableStateOf(false) }
-    Text("Velocidad del cursor", style = MaterialTheme.typography.titleMedium)
-    Slider(value = speed, valueRange = 0.5f..5f, onValueChange = onSpeed, onValueChangeFinished = onSpeedDone)
-    OutlinedButton(onClick = { askPower = true }, modifier = Modifier.fillMaxWidth()) { Text("Apagar o suspender el Mac") }
-    OutlinedButton(onClick = onForget, modifier = Modifier.fillMaxWidth()) { Text("Desvincular este Mac") }
-    if (askPower) {
-        AlertDialog(
-            onDismissRequest = { askPower = false },
-            title = { Text("¿Apagar el Mac?") },
-            confirmButton = { TextButton(onClick = { link.power(shutdown = true); askPower = false }) { Text("Apagar") } },
-            dismissButton = { TextButton(onClick = { link.power(shutdown = false); askPower = false }) { Text("Suspender") } },
-        )
+private fun SheetRow(icon: ImageVector, label: String, color: Color, onClick: () -> Unit) {
+    TextButton(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().height(52.dp),
+        shape = RoundedCornerShape(0.dp),
+    ) {
+        Icon(icon, null, tint = color)
+        Spacer(Modifier.width(12.dp))
+        Text(label, Modifier.weight(1f), color = color, style = MaterialTheme.typography.bodyLarge)
     }
 }
 
@@ -342,10 +452,10 @@ private const val DOUBLE_TAP_MS = 300L
 private const val DRAG_GRACE_MS = 500L
 
 /**
- * Touchpad. Un dedo mueve el cursor, dos dedos desplazan. Tocar la mitad izquierda es clic y
- * la derecha clic derecho, como las zonas de un trackpad. Tocar y al tiro tocar de nuevo y
- * arrastrar mantiene el botón presionado (seleccionar texto, mover ventanas); al levantar el dedo
- * queda presionado DRAG_GRACE_MS por si vuelve, y un toque lo suelta al tiro.
+ * Touchpad. Un dedo mueve el cursor, dos dedos desplazan. Tocar es clic y tocar con dos dedos
+ * es clic derecho, como el trackpad del Mac. Tocar y al tiro tocar de nuevo y arrastrar mantiene
+ * el botón presionado (seleccionar texto, mover ventanas); al levantar el dedo queda presionado
+ * DRAG_GRACE_MS por si vuelve, y un toque lo suelta al tiro.
  * Envía al Mac el movimiento final en puntos de pantalla.
  */
 @Composable
@@ -353,9 +463,23 @@ fun Pad(link: Link, speed: Float, modifier: Modifier) {
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val currentSpeed by rememberUpdatedState(speed)
-    Row(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+    val shape = RoundedCornerShape(20.dp)
+    Box(
+        modifier.clip(shape).background(Zinc925).border(1.dp, Zinc800, shape)
+            .drawBehind {
+                // Grilla de puntos: marca la superficie táctil sin texto encima.
+                val step = 20.dp.toPx()
+                val radius = 1.dp.toPx()
+                var y = step / 2
+                while (y < size.height) {
+                    var x = step / 2
+                    while (x < size.width) {
+                        drawCircle(Zinc800, radius, Offset(x, y))
+                        x += step
+                    }
+                    y += step
+                }
+            }
             .pointerInput(Unit) {
                 val slop = viewConfiguration.touchSlop
                 var lastLeftTap = 0L
@@ -405,7 +529,7 @@ fun Pad(link: Link, speed: Float, modifier: Modifier) {
                         }
                         travel < slop -> {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            val right = down.position.x > size.width / 2
+                            val right = fingers >= 2
                             link.click(right)
                             if (!right) lastLeftTap = lastUp
                         }
@@ -417,31 +541,23 @@ fun Pad(link: Link, speed: Float, modifier: Modifier) {
                     }
                 }
             },
-    ) {
-        listOf("Clic", "Clic derecho").forEachIndexed { i, label ->
-            if (i == 1) VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.BottomCenter) {
-                Text(label, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-    }
+    )
 }
 
 /**
  * Lo que escribes llega al Mac al tiro: se envía la diferencia entre lo escrito y lo ya enviado,
- * así funcionan las sugerencias. Enter del teclado es Enter en el Mac. Al cerrar el teclado el
- * campo se limpia, porque lo que ya se envió vive en el Mac.
+ * así funcionan las sugerencias. Enter del teclado es Enter en el Mac. Abre el teclado al
+ * aparecer y se cierra cuando el teclado se cierra, porque lo que ya se envió vive en el Mac.
  */
 @Composable
-fun TypingField(link: Link) {
+fun TypingField(link: Link, onClose: () -> Unit, modifier: Modifier) {
     var sent by remember { mutableStateOf("") }
-    val focus = LocalFocusManager.current
-    val keyboardOpen = WindowInsets.isImeVisible
-    LaunchedEffect(keyboardOpen) {
-        if (!keyboardOpen) {
-            sent = ""
-            focus.clearFocus()
-        }
+    val focus = remember { FocusRequester() }
+    val keyboardOpen by rememberUpdatedState(WindowInsets.isImeVisible)
+    LaunchedEffect(Unit) {
+        focus.requestFocus()
+        snapshotFlow { keyboardOpen }.dropWhile { !it }.first { !it }
+        onClose()
     }
     OutlinedTextField(
         value = sent,
@@ -453,24 +569,15 @@ fun TypingField(link: Link) {
         },
         placeholder = { Text("Escribe en el Mac") },
         singleLine = true,
+        shape = RoundedCornerShape(12.dp),
+        colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Zinc900, unfocusedContainerColor = Zinc900),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
         keyboardActions = KeyboardActions(onSend = { link.key(Key.ENTER); sent = "" }),
-        modifier = Modifier.fillMaxWidth().onPreviewKeyEvent {
+        modifier = modifier.fillMaxWidth().focusRequester(focus).onPreviewKeyEvent {
             // Con el campo vacío el teclado no cambia el texto, solo manda la tecla de borrar.
             val erase = it.key == ComposeKey.Backspace && it.type == KeyEventType.KeyDown && sent.isEmpty()
             if (erase) link.key(Key.BACKSPACE)
             erase
         },
     )
-}
-
-@Composable
-fun ButtonRow(vararg buttons: Pair<ImageVector, () -> Unit>, descriptions: List<String>) {
-    Row(Modifier.fillMaxWidth().height(72.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-        buttons.forEachIndexed { i, (icon, action) ->
-            FilledTonalIconButton(onClick = action, modifier = Modifier.size(72.dp)) {
-                Icon(icon, descriptions[i], Modifier.size(32.dp))
-            }
-        }
-    }
 }
