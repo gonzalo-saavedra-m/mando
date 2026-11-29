@@ -23,6 +23,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var code = defaults.string(forKey: "code") ?? newCode()
     private lazy var sealer = Sealer(code: code)
     private var listener: NWListener!
+    /// Suelta el botón si el teléfono deja de hablar en medio de un arrastre (se cortó el wifi,
+    /// se cerró la app): sin esto el Mac quedaría con el clic pegado.
+    private var stuckButton: DispatchWorkItem?
     /// Se consulta una vez por segundo: llegan ~120 movimientos por segundo y no vale preguntarle a cada uno.
     private var trusted = AXIsProcessTrusted()
 
@@ -85,7 +88,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case 4: p.payload.first.map(Actions.key)
         case 5: Actions.type(String(decoding: p.payload, as: UTF8.self))
         case 6: p.payload.first.map(Actions.power)
+        case 8: Actions.button(down: p.payload.first == 1)
         default: break
+        }
+        stuckButton?.cancel()
+        if Actions.leftHeld {
+            let release = DispatchWorkItem { Actions.button(down: false) }
+            stuckButton = release
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: release)
         }
     }
 

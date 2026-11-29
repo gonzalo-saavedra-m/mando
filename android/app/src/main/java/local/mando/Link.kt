@@ -24,6 +24,8 @@ class Link(host: InetAddress, port: Int, code: String) : Closeable {
 
     fun move(dx: Float, dy: Float) = send(1, floats(dx, dy))
     fun click(right: Boolean) = send(2, byteArrayOf(if (right) 1 else 0), copies = 3)
+    /** Botón izquierdo presionado o suelto, para arrastrar. */
+    fun button(down: Boolean) = send(8, byteArrayOf(if (down) 1 else 0), copies = 3)
     fun scroll(dx: Float, dy: Float) = send(3, floats(dx, dy))
     fun key(key: Key) = send(4, byteArrayOf(key.ordinal.toByte()), copies = 3)
     fun text(text: String) = send(5, text.toByteArray(), copies = 3)

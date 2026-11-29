@@ -30,5 +30,6 @@ El Mac descarta paquetes con HMAC inválido, con `seq` menor o igual al último 
 | 5 | texto | UTF-8 |
 | 6 | energía | `u8` 0 suspender, 1 apagar |
 | 7 | hola | vacío; el Mac responde con un paquete `hola` firmado con el mismo `seq` |
+| 8 | botón | `u8` 1 presiona el botón izquierdo, 0 lo suelta (arrastrar); el Mac lo suelta solo tras 5 s sin paquetes |
 
-Los paquetes discretos (clic, tecla, texto, energía) se mandan 3 veces seguidas con el mismo `seq`; el Mac acepta el primero y descarta los duplicados.
+Los paquetes discretos (clic, tecla, texto, energía, botón) se mandan 3 veces seguidas con el mismo `seq`; el Mac acepta el primero y descarta los duplicados.

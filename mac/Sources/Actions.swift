@@ -7,6 +7,9 @@ enum Actions {
 
     static var cursor: CGPoint { CGEvent(source: nil)?.location ?? .zero }
 
+    /// Botón izquierdo presionado desde el teléfono (tocar dos veces y arrastrar).
+    private(set) static var leftHeld = false
+
     /// Mueve el cursor `d` puntos, sin salirse de las pantallas. Devuelve la posición nueva.
     static func move(by d: CGPoint) -> CGPoint {
         let from = cursor
@@ -16,7 +19,8 @@ enum Actions {
             to.x = min(max(to.x, screen.minX), screen.maxX - 1)
             to.y = min(max(to.y, screen.minY), screen.maxY - 1)
         }
-        CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: to, mouseButton: .left)?
+        // Con el botón presionado el movimiento tiene que ser "dragged" para que las apps seleccionen o arrastren.
+        CGEvent(mouseEventSource: nil, mouseType: leftHeld ? .leftMouseDragged : .mouseMoved, mouseCursorPosition: to, mouseButton: .left)?
             .post(tap: .cghidEventTap)
         return to
     }
@@ -34,6 +38,15 @@ enum Actions {
             event?.setIntegerValueField(.mouseEventClickState, value: count)
             event?.post(tap: .cghidEventTap)
         }
+    }
+
+    static func button(down: Bool) {
+        guard down != leftHeld else { return }
+        leftHeld = down
+        let event = CGEvent(mouseEventSource: nil, mouseType: down ? .leftMouseDown : .leftMouseUp, mouseCursorPosition: cursor, mouseButton: .left)
+        // Siempre 1: el arrastre selecciona por letra aunque venga justo después de un clic.
+        event?.setIntegerValueField(.mouseEventClickState, value: 1)
+        event?.post(tap: .cghidEventTap)
     }
 
     static func scroll(dx: Float, dy: Float) {

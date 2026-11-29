@@ -19,10 +19,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -30,28 +34,27 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Backspace
-import androidx.compose.material.icons.filled.Keyboard
-import androidx.compose.material.icons.filled.LinkOff
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.PowerSettingsNew
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.automirrored.filled.VolumeDown
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
@@ -61,36 +64,41 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.net.InetAddress
 import kotlin.math.hypot
+import androidx.compose.ui.input.key.Key as ComposeKey
 
 const val PORT = 47123
 
@@ -248,66 +256,54 @@ fun rememberComputers(): List<Computer> {
     return found
 }
 
+enum class Tab(val label: String, val icon: ImageVector) {
+    TOUCHPAD("Touchpad", Icons.Filled.TouchApp),
+    MEDIA("Multimedia", Icons.Filled.PlayCircle),
+    SETTINGS("Ajustes", Icons.Filled.Settings),
+}
+
 @Composable
 fun RemoteScreen(link: Link, onForget: () -> Unit) {
-    var typing by remember { mutableStateOf(false) }
-    var askPower by remember { mutableStateOf(false) }
-    val context = LocalContext.current
-    val prefs = context.getSharedPreferences("mando", Context.MODE_PRIVATE)
-    var pointerMode by remember { mutableStateOf(prefs.getBoolean("pointerMode", false)) }
-    // Cada modo guarda su velocidad: no se sienten igual.
-    val speedKey = if (pointerMode) "pointerSpeed" else "speed"
-    var speed by remember(pointerMode) { mutableFloatStateOf(prefs.getFloat(speedKey, 1.5f)) }
-    val currentSpeed by rememberUpdatedState(speed)
-    val pointer = remember(pointerMode) {
-        // calibración: con 1,5 cruzar una pantalla de ~1500 pt pide unos 23° de muñeca.
-        if (pointerMode) {
-            AirPointer(context) { dx, dy ->
-                val gain = currentSpeed * 2500f
-                // Quieto, el filtro igual entrega restos mínimos; mandarlos tendría al Mac
-                // creyendo que el teléfono sigue moviendo el cursor.
-                if (hypot(dx * gain, dy * gain) > 0.1f) link.move(dx * gain, dy * gain)
-            }
-        } else null
-    }
-    // Solo con la app al frente: en el bolsillo no debe mover nada.
-    if (pointer != null) LifecycleResumeEffect(pointer) {
-        pointer.start()
-        onPauseOrDispose { pointer.stop() }
-    }
+    var tab by remember { mutableStateOf(Tab.TOUCHPAD) }
+    val prefs = LocalContext.current.getSharedPreferences("mando", Context.MODE_PRIVATE)
+    var speed by remember { mutableFloatStateOf(prefs.getFloat("speed", 1.5f)) }
 
-    Column(
-        Modifier.safeDrawingPadding().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Mando", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-            IconButton(onClick = { typing = !typing }) { Icon(Icons.Filled.Keyboard, "Teclado") }
-            IconButton(onClick = { askPower = true }) { Icon(Icons.Filled.PowerSettingsNew, "Apagar o suspender") }
-            IconButton(onClick = onForget) { Icon(Icons.Filled.LinkOff, "Desvincular este Mac") }
-        }
-        if (typing) TypingField(link)
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            listOf("Touchpad" to false, "Puntero" to true).forEachIndexed { i, (label, mode) ->
-                SegmentedButton(
-                    selected = pointerMode == mode,
-                    onClick = {
-                        pointerMode = mode
-                        prefs.edit().putBoolean("pointerMode", mode).apply()
-                    },
-                    shape = SegmentedButtonDefaults.itemShape(i, 2),
-                ) { Text(label) }
+    Scaffold(
+        bottomBar = {
+            NavigationBar {
+                Tab.entries.forEach {
+                    NavigationBarItem(
+                        selected = tab == it, onClick = { tab = it },
+                        icon = { Icon(it.icon, null) }, label = { Text(it.label) },
+                    )
+                }
+            }
+        },
+    ) { padding ->
+        Column(
+            Modifier.padding(padding).consumeWindowInsets(padding).imePadding().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            when (tab) {
+                Tab.TOUCHPAD -> {
+                    Pad(link, speed, Modifier.weight(1f))
+                    TypingField(link)
+                }
+                Tab.MEDIA -> MediaControls(link, Modifier.weight(1f))
+                Tab.SETTINGS -> Settings(
+                    link, speed,
+                    onSpeed = { speed = it },
+                    onSpeedDone = { prefs.edit().putFloat("speed", speed).apply() },
+                    onForget = onForget,
+                )
             }
         }
-        Pad(link, speed, pointer, Modifier.weight(1f))
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text("Velocidad")
-            Slider(
-                value = speed, valueRange = 0.5f..5f,
-                onValueChange = { speed = it },
-                onValueChangeFinished = { prefs.edit().putFloat(speedKey, speed).apply() },
-            )
-        }
+    }
+}
+
+@Composable
+fun MediaControls(link: Link, modifier: Modifier) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterVertically)) {
         ButtonRow(
             Icons.Filled.SkipPrevious to { link.key(Key.PREVIOUS) },
             Icons.Filled.PlayArrow to { link.key(Key.PLAY_PAUSE) },
@@ -321,7 +317,15 @@ fun RemoteScreen(link: Link, onForget: () -> Unit) {
             descriptions = listOf("Silenciar", "Bajar volumen", "Subir volumen"),
         )
     }
+}
 
+@Composable
+fun Settings(link: Link, speed: Float, onSpeed: (Float) -> Unit, onSpeedDone: () -> Unit, onForget: () -> Unit) {
+    var askPower by remember { mutableStateOf(false) }
+    Text("Velocidad del cursor", style = MaterialTheme.typography.titleMedium)
+    Slider(value = speed, valueRange = 0.5f..5f, onValueChange = onSpeed, onValueChangeFinished = onSpeedDone)
+    OutlinedButton(onClick = { askPower = true }, modifier = Modifier.fillMaxWidth()) { Text("Apagar o suspender el Mac") }
+    OutlinedButton(onClick = onForget, modifier = Modifier.fillMaxWidth()) { Text("Desvincular este Mac") }
     if (askPower) {
         AlertDialog(
             onDismissRequest = { askPower = false },
@@ -332,28 +336,41 @@ fun RemoteScreen(link: Link, onForget: () -> Unit) {
     }
 }
 
+// Tiempos de tocar dos veces y arrastrar. 500 ms de gracia, igual que libinput: alcanza para
+// reacomodar el dedo en una pantalla chica sin que la selección se corte.
+private const val DOUBLE_TAP_MS = 300L
+private const val DRAG_GRACE_MS = 500L
+
 /**
  * Touchpad. Un dedo mueve el cursor, dos dedos desplazan. Tocar la mitad izquierda es clic y
- * la derecha clic derecho, como las zonas de un trackpad. Envía al Mac el movimiento final en
- * puntos de pantalla. En modo puntero, con un dedo encima el giroscopio no mueve el cursor.
+ * la derecha clic derecho, como las zonas de un trackpad. Tocar y al tiro tocar de nuevo y
+ * arrastrar mantiene el botón presionado (seleccionar texto, mover ventanas); al levantar el dedo
+ * queda presionado DRAG_GRACE_MS por si vuelve, y un toque lo suelta al tiro.
+ * Envía al Mac el movimiento final en puntos de pantalla.
  */
 @Composable
-fun Pad(link: Link, speed: Float, pointer: AirPointer?, modifier: Modifier) {
+fun Pad(link: Link, speed: Float, modifier: Modifier) {
     val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
     val currentSpeed by rememberUpdatedState(speed)
-    val currentPointer by rememberUpdatedState(pointer)
     Row(
         modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .pointerInput(Unit) {
                 val slop = viewConfiguration.touchSlop
+                var lastLeftTap = 0L
+                var dragging = false
+                var release: Job? = null
                 awaitEachGesture {
                     val down = awaitFirstDown()
-                    currentPointer?.frozen = true
+                    release?.cancel()
+                    val armed = !dragging && down.uptimeMillis - lastLeftTap < DOUBLE_TAP_MS
                     var travel = 0f
                     var fingers = 1
+                    var lastUp = down.uptimeMillis
                     do {
                         val event = awaitPointerEvent()
+                        lastUp = event.changes.first().uptimeMillis
                         val pressed = event.changes.filter { it.pressed }
                         fingers = maxOf(fingers, pressed.size)
                         if (pressed.isNotEmpty()) {
@@ -365,6 +382,11 @@ fun Pad(link: Link, speed: Float, pointer: AirPointer?, modifier: Modifier) {
                                 if (fingers >= 2) {
                                     link.scroll(dx, dy)
                                 } else {
+                                    if (armed && !dragging) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        link.button(down = true)
+                                        dragging = true
+                                    }
                                     // Aceleración: llegan ~120 eventos/s, así que el largo de cada uno es la
                                     // velocidad del dedo. Lento queda casi 1:1 para apuntar fino; rápido cruza
                                     // la pantalla de una pasada. calibración: 0.25 a ojo, ajustar probando.
@@ -375,10 +397,23 @@ fun Pad(link: Link, speed: Float, pointer: AirPointer?, modifier: Modifier) {
                         }
                         event.changes.forEach { it.consume() }
                     } while (event.changes.any { it.pressed })
-                    currentPointer?.frozen = false
-                    if (travel < slop) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        link.click(right = down.position.x > size.width / 2)
+                    lastLeftTap = 0L
+                    when {
+                        travel < slop && dragging -> {
+                            link.button(down = false)
+                            dragging = false
+                        }
+                        travel < slop -> {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            val right = down.position.x > size.width / 2
+                            link.click(right)
+                            if (!right) lastLeftTap = lastUp
+                        }
+                        dragging -> release = scope.launch {
+                            delay(DRAG_GRACE_MS)
+                            link.button(down = false)
+                            dragging = false
+                        }
                     }
                 }
             },
@@ -392,11 +427,22 @@ fun Pad(link: Link, speed: Float, pointer: AirPointer?, modifier: Modifier) {
     }
 }
 
-/** Envía la diferencia entre lo escrito y lo ya enviado, así funcionan el autocorrector y las sugerencias. */
+/**
+ * Lo que escribes llega al Mac al tiro: se envía la diferencia entre lo escrito y lo ya enviado,
+ * así funcionan las sugerencias. Enter del teclado es Enter en el Mac. Al cerrar el teclado el
+ * campo se limpia, porque lo que ya se envió vive en el Mac.
+ */
 @Composable
 fun TypingField(link: Link) {
     var sent by remember { mutableStateOf("") }
-    val focus = remember { FocusRequester() }
+    val focus = LocalFocusManager.current
+    val keyboardOpen = WindowInsets.isImeVisible
+    LaunchedEffect(keyboardOpen) {
+        if (!keyboardOpen) {
+            sent = ""
+            focus.clearFocus()
+        }
+    }
     OutlinedTextField(
         value = sent,
         onValueChange = { new ->
@@ -406,15 +452,16 @@ fun TypingField(link: Link) {
             sent = new
         },
         placeholder = { Text("Escribe en el Mac") },
-        trailingIcon = {
-            IconButton(onClick = { link.key(Key.BACKSPACE) }) { Icon(Icons.AutoMirrored.Filled.Backspace, "Borrar") }
-        },
         singleLine = true,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
         keyboardActions = KeyboardActions(onSend = { link.key(Key.ENTER); sent = "" }),
-        modifier = Modifier.fillMaxWidth().focusRequester(focus),
+        modifier = Modifier.fillMaxWidth().onPreviewKeyEvent {
+            // Con el campo vacío el teclado no cambia el texto, solo manda la tecla de borrar.
+            val erase = it.key == ComposeKey.Backspace && it.type == KeyEventType.KeyDown && sent.isEmpty()
+            if (erase) link.key(Key.BACKSPACE)
+            erase
+        },
     )
-    LaunchedEffect(Unit) { focus.requestFocus() }
 }
 
 @Composable
