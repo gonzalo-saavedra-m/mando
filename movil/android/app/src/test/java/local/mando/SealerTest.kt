@@ -24,10 +24,13 @@ class SealerTest {
         assertEquals("Mac de prueba", p.name)
         assertEquals(listOf("192.0.2.10", "10.0.0.2"), p.hosts)
         assertEquals("ab12", p.code)
+        assertEquals(Desktop.MAC, p.desktop)
+        assertEquals(Desktop.WINDOWS, Pairing.parse("mando://pair?n=PC&h=10.0.0.3&c=cd34&o=windows")!!.desktop)
     }
 
     @Test fun rejectsOtherQrs() {
         assertNull(Pairing.parse("https://example.com/?c=ab12"))
         assertNull(Pairing.parse("mando://pair?n=Mac&h=1.2.3.4"))
+        assertNull(Pairing.parse("mando://pair?n=Mac&h=1.2.3.4&c=ab12&o=beos"))
     }
 }

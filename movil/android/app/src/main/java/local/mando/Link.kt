@@ -30,11 +30,12 @@ class Link(host: InetAddress, port: Int, code: String) : Closeable {
     fun key(key: Key) = send(4, byteArrayOf(key.ordinal.toByte()), copies = 3)
     fun text(text: String) = send(5, text.toByteArray(), copies = 3)
     fun power(shutdown: Boolean) = send(6, byteArrayOf(if (shutdown) 1 else 0), copies = 3)
+    fun swipe(swipe: Swipe) = send(9, byteArrayOf(swipe.ordinal.toByte()), copies = 3)
 
-    /** Bloquea hasta 1,5 s. `true` si el Mac respondió, o sea, si el código es correcto. */
-    fun hello(): Boolean = sender.submit<Boolean> {
+    /** Bloquea hasta 1,5 s. `true` si el Mac respondió, o sea, si el código es correcto. `name` aparece en el menú del Mac. */
+    fun hello(name: String): Boolean = sender.submit<Boolean> {
         val seq = nextSeq()
-        val packet = sealer.seal(seq, 7, ByteArray(0))
+        val packet = sealer.seal(seq, 7, name.toByteArray())
         socket.send(DatagramPacket(packet, packet.size))
         val reply = DatagramPacket(ByteArray(64), 64)
         runCatching { socket.receive(reply) }.isSuccess &&

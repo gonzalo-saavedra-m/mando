@@ -3,7 +3,9 @@ package local.mando
 import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.os.Handler
 import android.os.Looper
 import android.view.KeyEvent
@@ -31,6 +33,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -39,6 +42,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.PowerSettingsNew
+import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
@@ -66,6 +70,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -89,7 +94,10 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -97,6 +105,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
@@ -109,6 +118,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.net.InetAddress
+import kotlin.math.abs
 import kotlin.math.hypot
 import androidx.compose.ui.input.key.Key as ComposeKey
 
@@ -213,9 +223,9 @@ fun MandoTheme(content: @Composable () -> Unit) {
 }
 
 /** `null` si no hay respuesta: host inalcanzable o código incorrecto (el Mac no responde a firmas inválidas). */
-suspend fun connect(host: String, code: String): Link? = withContext(Dispatchers.IO) {
+suspend fun connect(host: String, code: String, phone: String): Link? = withContext(Dispatchers.IO) {
     val link = runCatching { Link(InetAddress.getByName(host), PORT, code) }.getOrNull() ?: return@withContext null
-    if (link.hello()) link else null.also { link.close() }
+    if (link.hello(phone)) link else null.also { link.close() }
 }
 
 data class Computer(val name: String, val host: String)
@@ -232,13 +242,15 @@ fun ConnectScreen(saved: Pairing?, onConnected: (Pairing, Link) -> Unit) {
     var failed by remember { mutableStateOf(false) }
     var notMando by remember { mutableStateOf(false) }
     val computers = rememberComputers()
+    // El nombre que el usuario le puso al teléfono en Ajustes; si no hay, el modelo.
+    val phone = remember { Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME) ?: Build.MODEL }
 
     LaunchedEffect(pairing, computers.toList()) {
         val p = pairing ?: return@LaunchedEffect
         failed = false
         val hosts = (computers.filter { it.name == p.name }.map { it.host } + p.hosts).distinct()
         for (host in hosts) {
-            connect(host, p.code)?.let { onConnected(p, it); return@LaunchedEffect }
+            connect(host, p.code, phone)?.let { onConnected(p, it); return@LaunchedEffect }
         }
         failed = true
     }
@@ -260,7 +272,7 @@ fun ConnectScreen(saved: Pairing?, onConnected: (Pairing, Link) -> Unit) {
         val p = pairing
         when {
             notMando -> Text("Ese QR no es de Mando.", color = MaterialTheme.colorScheme.error)
-            p == null -> Text("Abre Mando en el Mac y escanea el QR que aparece.")
+            p == null -> Text("Abre Mando en el computador y escanea el QR que aparece.")
             failed -> Text(
                 "No se pudo conectar con ${p.name}. Revisa que esté encendido y en la misma red, o escanea su QR de nuevo.",
                 color = MaterialTheme.colorScheme.error,
@@ -321,6 +333,10 @@ fun RemoteScreen(session: Session, onForget: () -> Unit) {
     var speed by remember { mutableFloatStateOf(prefs.getFloat("speed", 1.5f)) }
     var typing by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
+    var gestures by remember { mutableStateOf(false) }
+    // Alto del dock (o del campo de texto) con su margen: la esquina de clic derecho va justo encima.
+    var dockHeight by remember { mutableIntStateOf(0) }
+    val desktop = session.pairing.desktop
 
     Column(
         Modifier.safeDrawingPadding().padding(horizontal = 16.dp).padding(bottom = 16.dp),
@@ -332,8 +348,9 @@ fun RemoteScreen(session: Session, onForget: () -> Unit) {
             Text(session.pairing.name, style = MaterialTheme.typography.titleMedium)
         }
         Box(Modifier.weight(1f)) {
-            Pad(link, speed, Modifier.fillMaxSize())
-            val bottom = Modifier.align(Alignment.BottomCenter).padding(12.dp)
+            Pad(link, speed, with(LocalDensity.current) { dockHeight.toDp() }, Modifier.fillMaxSize())
+            GesturesPill(desktop, onClick = { gestures = true }, Modifier.align(Alignment.TopCenter).padding(12.dp))
+            val bottom = Modifier.align(Alignment.BottomCenter).onSizeChanged { dockHeight = it.height }.padding(12.dp)
             if (typing) {
                 TypingField(link, onClose = { typing = false }, bottom)
             } else {
@@ -341,6 +358,7 @@ fun RemoteScreen(session: Session, onForget: () -> Unit) {
             }
         }
     }
+    if (gestures) GesturesSheet(desktop, onDismiss = { gestures = false })
     if (settings) {
         SettingsSheet(
             link, speed,
@@ -419,14 +437,14 @@ fun SettingsSheet(
                 SheetRow(Icons.Outlined.PowerSettingsNew, "Apagar", Red) { askShutdown = true }
             }
             TextButton(onClick = onForget, modifier = Modifier.fillMaxWidth()) {
-                Text("Desvincular este Mac", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Desvincular este computador", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
     if (askShutdown) {
         AlertDialog(
             onDismissRequest = { askShutdown = false },
-            title = { Text("¿Apagar el Mac?") },
+            title = { Text("¿Apagar el computador?") },
             confirmButton = { TextButton(onClick = { link.power(shutdown = true); askShutdown = false; onDismiss() }) { Text("Apagar") } },
             dismissButton = { TextButton(onClick = { askShutdown = false }) { Text("Cancelar") } },
         )
@@ -450,19 +468,30 @@ private fun SheetRow(icon: ImageVector, label: String, color: Color, onClick: ()
 // reacomodar el dedo en una pantalla chica sin que la selección se corte.
 private const val DOUBLE_TAP_MS = 300L
 private const val DRAG_GRACE_MS = 500L
+// Esquina de clic derecho: mitad derecha del pad, este alto, justo encima del dock (como la de Windows).
+private val CORNER_HEIGHT = 88.dp
+// Recorrido con tres dedos para que cuente como gesto: largo, para no confundirlo con un toque.
+private val SWIPE_DISTANCE = 48.dp
+// Inercia del scroll: la velocidad se multiplica por FLING_DECAY cada 16 ms (unos 200 ms de
+// constante de tiempo) y para bajo FLING_STOP dp/s. calibración: a ojo, ajustar probando.
+private const val FLING_DECAY = 0.92f
+private const val FLING_STOP = 50f
 
 /**
- * Touchpad. Un dedo mueve el cursor, dos dedos desplazan. Tocar es clic y tocar con dos dedos
- * es clic derecho, como el trackpad del Mac. Tocar y al tiro tocar de nuevo y arrastrar mantiene
- * el botón presionado (seleccionar texto, mover ventanas); al levantar el dedo queda presionado
- * DRAG_GRACE_MS por si vuelve, y un toque lo suelta al tiro.
- * Envía al Mac el movimiento final en puntos de pantalla.
+ * Touchpad. Un dedo mueve el cursor y dos desplazan; al soltar, el scroll sigue y se frena de a poco
+ * como en el touchpad del sistema, y un toque lo detiene. Tocar es clic; tocar con dos dedos o en la
+ * esquina inferior derecha es clic derecho. Deslizar con tres dedos manda un gesto, uno por
+ * deslizada, y el computador lo traduce al suyo. Tocar y al tiro tocar de nuevo y arrastrar
+ * mantiene el botón presionado (seleccionar texto, mover ventanas); al levantar el dedo queda
+ * presionado DRAG_GRACE_MS por si vuelve, y un toque lo suelta al tiro.
+ * Envía el movimiento final en puntos de pantalla. `bottomInset`: lo que tapa el dock abajo.
  */
 @Composable
-fun Pad(link: Link, speed: Float, modifier: Modifier) {
+fun Pad(link: Link, speed: Float, bottomInset: Dp, modifier: Modifier) {
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val currentSpeed by rememberUpdatedState(speed)
+    val currentInset by rememberUpdatedState(bottomInset)
     val shape = RoundedCornerShape(20.dp)
     Box(
         modifier.clip(shape).background(Zinc925).border(1.dp, Zinc800, shape)
@@ -485,13 +514,19 @@ fun Pad(link: Link, speed: Float, modifier: Modifier) {
                 var lastLeftTap = 0L
                 var dragging = false
                 var release: Job? = null
+                var fling: Job? = null
                 awaitEachGesture {
                     val down = awaitFirstDown()
                     release?.cancel()
+                    fling?.cancel()
                     val armed = !dragging && down.uptimeMillis - lastLeftTap < DOUBLE_TAP_MS
                     var travel = 0f
                     var fingers = 1
                     var lastUp = down.uptimeMillis
+                    var swipe = Offset.Zero
+                    var swiped = false
+                    val scrollVelocity = VelocityTracker()
+                    var scrolled = Offset.Zero
                     do {
                         val event = awaitPointerEvent()
                         lastUp = event.changes.first().uptimeMillis
@@ -503,35 +538,70 @@ fun Pad(link: Link, speed: Float, modifier: Modifier) {
                             if (travel >= slop) {
                                 val dx = delta.x.toDp().value
                                 val dy = delta.y.toDp().value
-                                if (fingers >= 2) {
-                                    link.scroll(dx, dy)
-                                } else {
-                                    if (armed && !dragging) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        link.button(down = true)
-                                        dragging = true
+                                when {
+                                    fingers >= 3 -> if (!swiped) {
+                                        swipe += delta
+                                        if (swipe.getDistance() >= SWIPE_DISTANCE.toPx()) {
+                                            link.swipe(
+                                                if (abs(swipe.x) > abs(swipe.y)) {
+                                                    if (swipe.x < 0) Swipe.LEFT else Swipe.RIGHT
+                                                } else {
+                                                    if (swipe.y < 0) Swipe.UP else Swipe.DOWN
+                                                },
+                                            )
+                                            haptic.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+                                            swiped = true
+                                        }
                                     }
-                                    // Aceleración: llegan ~120 eventos/s, así que el largo de cada uno es la
-                                    // velocidad del dedo. Lento queda casi 1:1 para apuntar fino; rápido cruza
-                                    // la pantalla de una pasada. calibración: 0.25 a ojo, ajustar probando.
-                                    val gain = currentSpeed * (1 + hypot(dx, dy) * 0.25f)
-                                    link.move(dx * gain, dy * gain)
+                                    fingers == 2 -> {
+                                        scrolled += delta
+                                        scrollVelocity.addPosition(lastUp, scrolled)
+                                        link.scroll(dx, dy)
+                                    }
+                                    else -> {
+                                        if (armed && !dragging) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            link.button(down = true)
+                                            dragging = true
+                                        }
+                                        // Aceleración: llegan ~120 eventos/s, así que el largo de cada uno es la
+                                        // velocidad del dedo. Lento queda casi 1:1 para apuntar fino; rápido cruza
+                                        // la pantalla de una pasada. calibración: 0.25 a ojo, ajustar probando.
+                                        val gain = currentSpeed * (1 + hypot(dx, dy) * 0.25f)
+                                        link.move(dx * gain, dy * gain)
+                                    }
                                 }
                             }
                         }
                         event.changes.forEach { it.consume() }
                     } while (event.changes.any { it.pressed })
                     lastLeftTap = 0L
+                    val cornerBottom = size.height - currentInset.toPx()
+                    val inCorner = down.position.x > size.width / 2 &&
+                        down.position.y in (cornerBottom - CORNER_HEIGHT.toPx())..cornerBottom
                     when {
                         travel < slop && dragging -> {
                             link.button(down = false)
                             dragging = false
                         }
+                        // Tocar con tres dedos no hace nada, igual que en el trackpad.
+                        travel < slop && fingers >= 3 -> Unit
                         travel < slop -> {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            val right = fingers >= 2
+                            val right = fingers == 2 || inCorner
                             link.click(right)
                             if (!right) lastLeftTap = lastUp
+                        }
+                        fingers == 2 -> {
+                            val v = scrollVelocity.calculateVelocity()
+                            var velocity = Offset(v.x.toDp().value, v.y.toDp().value)
+                            fling = scope.launch {
+                                while (velocity.getDistance() > FLING_STOP) {
+                                    delay(16)
+                                    link.scroll(velocity.x * 0.016f, velocity.y * 0.016f)
+                                    velocity *= FLING_DECAY
+                                }
+                            }
                         }
                         dragging -> release = scope.launch {
                             delay(DRAG_GRACE_MS)
@@ -541,7 +611,52 @@ fun Pad(link: Link, speed: Float, modifier: Modifier) {
                     }
                 }
             },
-    )
+    ) {
+        val cornerShape = RoundedCornerShape(topStart = 14.dp)
+        Box(
+            Modifier.align(Alignment.BottomEnd).padding(bottom = bottomInset)
+                .fillMaxWidth(0.5f).height(CORNER_HEIGHT)
+                .background(Zinc800.copy(alpha = 0.35f), cornerShape).border(1.dp, Zinc700, cornerShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("Clic derecho", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
+/** Dice qué sistema imita el pad y abre la lista de gestos. */
+@Composable
+fun GesturesPill(desktop: Desktop, onClick: () -> Unit, modifier: Modifier) {
+    Surface(onClick = onClick, modifier = modifier, shape = CircleShape, color = Zinc950, border = BorderStroke(1.dp, Zinc800)) {
+        Row(Modifier.height(36.dp).padding(start = 10.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.TouchApp, null, Modifier.size(16.dp), tint = Zinc400)
+            Spacer(Modifier.width(8.dp))
+            Text("Gestos de ${desktop.label}", color = Zinc400, style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun GesturesSheet(desktop: Desktop, onDismiss: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Zinc950, shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)) {
+        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text("Gestos de ${desktop.label}", style = MaterialTheme.typography.titleMedium)
+            Column(Modifier.border(1.dp, Zinc800, RoundedCornerShape(12.dp))) {
+                desktop.gestures.forEachIndexed { i, gesture ->
+                    if (i > 0) HorizontalDivider(color = Zinc800)
+                    Row(Modifier.heightIn(min = 56.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.width(44.dp), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)) {
+                            repeat(gesture.fingers) { Box(Modifier.size(8.dp).background(Zinc50, CircleShape)) }
+                        }
+                        Spacer(Modifier.width(14.dp))
+                        Text(gesture.motion, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                        Text(gesture.result, color = Zinc400, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+        }
+    }
 }
 
 /**
