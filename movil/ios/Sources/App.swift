@@ -1,4 +1,5 @@
 import Network
+import Security
 import SwiftUI
 import VisionKit
 
@@ -6,7 +7,7 @@ import VisionKit
 
 @main
 struct MandoApp: App {
-    @AppStorage("pairing") private var savedPairing = ""
+    @State private var savedPairing = PairingStore.load()
     @State private var session: Session?
 
     var body: some Scene {
@@ -25,9 +26,40 @@ struct MandoApp: App {
                     })
                 }
             }
+            .onChange(of: savedPairing) { _, raw in PairingStore.save(raw) }
             .preferredColorScheme(.dark)
             .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
         }
+    }
+}
+
+/// El vínculo trae el código, que es la clave: va al Keychain solo de este dispositivo, fuera de respaldos y sin migrar a otro.
+enum PairingStore {
+    private static let item: [String: Any] = [
+        kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "local.mando", kSecAttrAccount as String: "pairing",
+    ]
+
+    static func load() -> String {
+        // Antes vivía en UserDefaults (@AppStorage), que sí entra al respaldo: se pasa una vez al Keychain.
+        if let old = UserDefaults.standard.string(forKey: "pairing") {
+            if save(old) { UserDefaults.standard.removeObject(forKey: "pairing") }
+            return old
+        }
+        var data: CFTypeRef?
+        guard SecItemCopyMatching(item.merging([kSecReturnData as String: true]) { $1 } as CFDictionary, &data) == errSecSuccess,
+              let data = data as? Data else { return "" }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    /// `""` borra el vínculo.
+    @discardableResult
+    static func save(_ raw: String) -> Bool {
+        SecItemDelete(item as CFDictionary)
+        if raw.isEmpty { return true }
+        let attributes: [String: Any] = [
+            kSecValueData as String: Data(raw.utf8), kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+        ]
+        return SecItemAdd(item.merging(attributes) { $1 } as CFDictionary, nil) == errSecSuccess
     }
 }
 
