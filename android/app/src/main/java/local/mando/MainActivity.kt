@@ -47,6 +47,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -78,6 +81,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
@@ -247,8 +251,22 @@ fun rememberComputers(): List<Computer> {
 fun RemoteScreen(link: Link, onForget: () -> Unit) {
     var typing by remember { mutableStateOf(false) }
     var askPower by remember { mutableStateOf(false) }
-    val prefs = LocalContext.current.getSharedPreferences("mando", Context.MODE_PRIVATE)
-    var speed by remember { mutableFloatStateOf(prefs.getFloat("speed", 1.5f)) }
+    val context = LocalContext.current
+    val prefs = context.getSharedPreferences("mando", Context.MODE_PRIVATE)
+    var pointerMode by remember { mutableStateOf(prefs.getBoolean("pointerMode", false)) }
+    // Cada modo guarda su velocidad: no se sienten igual.
+    val speedKey = if (pointerMode) "pointerSpeed" else "speed"
+    var speed by remember(pointerMode) { mutableFloatStateOf(prefs.getFloat(speedKey, 1.5f)) }
+    val currentSpeed by rememberUpdatedState(speed)
+    val pointer = remember(pointerMode) {
+        // calibración: con 1,5 cruzar una pantalla de ~1500 pt pide unos 23° de muñeca.
+        if (pointerMode) AirPointer(context) { dx, dy -> link.move(dx * currentSpeed * 2500f, dy * currentSpeed * 2500f) } else null
+    }
+    // Solo con la app al frente: en el bolsillo no debe mover nada.
+    if (pointer != null) LifecycleResumeEffect(pointer) {
+        pointer.start()
+        onPauseOrDispose { pointer.stop() }
+    }
 
     Column(
         Modifier.safeDrawingPadding().padding(16.dp),
@@ -261,13 +279,25 @@ fun RemoteScreen(link: Link, onForget: () -> Unit) {
             IconButton(onClick = onForget) { Icon(Icons.Filled.LinkOff, "Desvincular este Mac") }
         }
         if (typing) TypingField(link)
-        Pad(link, speed, Modifier.weight(1f))
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            listOf("Touchpad" to false, "Puntero" to true).forEachIndexed { i, (label, mode) ->
+                SegmentedButton(
+                    selected = pointerMode == mode,
+                    onClick = {
+                        pointerMode = mode
+                        prefs.edit().putBoolean("pointerMode", mode).apply()
+                    },
+                    shape = SegmentedButtonDefaults.itemShape(i, 2),
+                ) { Text(label) }
+            }
+        }
+        Pad(link, speed, pointer, Modifier.weight(1f))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Text("Velocidad")
             Slider(
                 value = speed, valueRange = 0.5f..5f,
                 onValueChange = { speed = it },
-                onValueChangeFinished = { prefs.edit().putFloat("speed", speed).apply() },
+                onValueChangeFinished = { prefs.edit().putFloat(speedKey, speed).apply() },
             )
         }
         ButtonRow(
@@ -299,9 +329,10 @@ fun RemoteScreen(link: Link, onForget: () -> Unit) {
  * o tocar con dos dedos es clic derecho. Envía al Mac el movimiento final en puntos de pantalla.
  */
 @Composable
-fun Pad(link: Link, speed: Float, modifier: Modifier) {
+fun Pad(link: Link, speed: Float, pointer: AirPointer?, modifier: Modifier) {
     val haptic = LocalHapticFeedback.current
     val currentSpeed by rememberUpdatedState(speed)
+    val currentPointer by rememberUpdatedState(pointer)
     Box(
         modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
@@ -310,6 +341,7 @@ fun Pad(link: Link, speed: Float, modifier: Modifier) {
                 val longPress = viewConfiguration.longPressTimeoutMillis
                 awaitEachGesture {
                     awaitFirstDown()
+                    currentPointer?.frozen = true
                     var travel = 0f
                     var fingers = 1
                     var rightClicked = false
@@ -345,6 +377,7 @@ fun Pad(link: Link, speed: Float, modifier: Modifier) {
                         }
                         event.changes.forEach { it.consume() }
                     } while (event == null || event.changes.any { it.pressed })
+                    currentPointer?.frozen = false
                     if (!rightClicked && travel < slop) {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         link.click(right = fingers >= 2)
