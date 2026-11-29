@@ -6,8 +6,8 @@ cd "$(dirname "$0")"
 app=build/Mando.app
 mkdir -p "$app"
 xcrun -sdk iphonesimulator swiftc -O -swift-version 5 -parse-as-library \
-    -target "$(uname -m)-apple-ios17.0-simulator" -o "$app/Mando" Sources/*.swift
-cp Info.plist Fonts/*.ttf "$app/"
+    -target "$(uname -m)-apple-ios26.0-simulator" -o "$app/Mando" Sources/*.swift
+cp Info.plist "$app/"
 codesign --force --sign - "$app"
 echo "listo: $(pwd)/$app"
 

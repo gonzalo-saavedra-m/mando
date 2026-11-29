@@ -2,24 +2,7 @@ import Network
 import SwiftUI
 import VisionKit
 
-// Paleta zinc, como shadcn: un tema oscuro fijo.
-extension Color {
-    static let zinc950 = Color(hex: 0x09090B)
-    static let zinc925 = Color(hex: 0x0F0F11)
-    static let zinc900 = Color(hex: 0x18181B)
-    static let zinc800 = Color(hex: 0x27272A)
-    static let zinc700 = Color(hex: 0x3F3F46)
-    static let zinc400 = Color(hex: 0xA1A1AA)
-    static let zinc50 = Color(hex: 0xFAFAFA)
-    static let lime = Color(hex: 0xA3E635)
-    static let red = Color(hex: 0xF87171)
-
-    init(hex: UInt32) {
-        self.init(red: Double(hex >> 16 & 0xFF) / 255, green: Double(hex >> 8 & 0xFF) / 255, blue: Double(hex & 0xFF) / 255)
-    }
-}
-
-func geist(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font { .custom("Geist", size: size).weight(weight) }
+// Todo es del sistema (barras, menú, hojas, vidrio): iOS las dibuja a su manera. Solo el pad es propio.
 
 @main
 struct MandoApp: App {
@@ -42,11 +25,6 @@ struct MandoApp: App {
                     })
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color.zinc950)
-            .foregroundStyle(Color.zinc50)
-            .tint(.zinc50)
-            .font(geist(16))
             .preferredColorScheme(.dark)
             .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
         }
@@ -92,32 +70,32 @@ struct ConnectScreen: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Mando").font(geist(32))
-            Group {
-                if notMando {
-                    Text("Ese QR no es de Mando.").foregroundStyle(Color.red)
-                } else if let pairing, failed {
-                    Text("No se pudo conectar con \(pairing.name). Revisa que esté encendido y en la misma red, o escanea su QR de nuevo.")
-                        .foregroundStyle(Color.red)
-                } else if let pairing {
-                    Text("Conectando con \(pairing.name)…").foregroundStyle(Color.zinc400)
-                } else {
-                    Text("Abre Mando en el computador y escanea el QR que aparece.")
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 20) {
+                Group {
+                    if notMando {
+                        Text("Ese QR no es de Mando.").foregroundStyle(.red)
+                    } else if let pairing, failed {
+                        Text("No se pudo conectar con \(pairing.name). Revisa que esté encendido y en la misma red, o escanea su QR de nuevo.")
+                            .foregroundStyle(.red)
+                    } else if let pairing {
+                        Text("Conectando con \(pairing.name)…").foregroundStyle(.secondary)
+                    } else {
+                        Text("Abre Mando en el computador y escanea el QR que aparece.")
+                    }
                 }
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            if (pairing == nil || failed || notMando) && DataScannerViewController.isSupported {
-                Button { notMando = false; scanning = true } label: {
-                    Text("Escanear QR").font(geist(14, .medium)).frame(maxWidth: .infinity, minHeight: 44)
+                .fixedSize(horizontal: false, vertical: true)
+                if (pairing == nil || failed || notMando) && DataScannerViewController.isSupported {
+                    Button { notMando = false; scanning = true } label: {
+                        Label("Escanear QR", systemImage: "qrcode.viewfinder").frame(maxWidth: .infinity, minHeight: 36)
+                    }
+                    .buttonStyle(.glassProminent)
                 }
-                .foregroundStyle(Color.zinc950)
-                .background(Color.zinc50, in: RoundedRectangle(cornerRadius: 10))
+                Spacer()
             }
-            Spacer()
+            .padding(.horizontal, 20)
+            .navigationTitle("Mando")
         }
-        .padding(24)
-        .frame(maxWidth: .infinity, alignment: .leading)
         .task(id: "\(pairing?.raw ?? "")#\(attempt)") {
             guard let pairing else { return }
             failed = false
@@ -167,197 +145,116 @@ struct QRScanner: UIViewControllerRepresentable {
     }
 }
 
-/// El pad ocupa casi todo; abajo flota el dock, o el campo de texto mientras el teclado está abierto.
+/// Velocidades que ofrece el menú; 1,5× es la de partida, igual que en Android.
+private let speeds = [0.5, 1, 1.5, 2, 2.5, 3, 4, 5]
+
+/**
+ El pad ocupa todo entre la barra de navegación (nombre del computador y gestos) y la barra de
+ herramientas (teclado, música y el menú "…" con velocidad, energía y desvincular). Mientras se
+ escribe, la barra de herramientas se cambia por el campo de texto.
+ */
 struct RemoteScreen: View {
     let session: Session
     let onForget: () -> Void
     @AppStorage("speed") private var speed = 1.5
     @State private var typing = false
-    @State private var settings = false
     @State private var gestures = false
-    // Alto del dock (o del campo de texto) con su margen: la esquina de clic derecho va justo encima.
-    @State private var dockHeight: CGFloat = 0
-
-    var body: some View {
-        VStack(spacing: 12) {
-            HStack(spacing: 10) {
-                Circle().fill(Color.lime).frame(width: 8, height: 8)
-                Text(session.pairing.name).font(geist(16, .medium))
-                Spacer()
-            }
-            .frame(height: 56)
-            ZStack(alignment: .bottom) {
-                Pad(link: session.link, speed: speed, bottomInset: dockHeight)
-                Button { gestures = true } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "hand.tap").font(.system(size: 14))
-                        Text("Gestos de \(session.pairing.desktop.label)").font(geist(14, .medium))
-                    }
-                    .foregroundStyle(Color.zinc400)
-                    .padding(.leading, 10).padding(.trailing, 12).frame(height: 36)
-                    .background(Color.zinc950, in: Capsule())
-                    .overlay(Capsule().stroke(Color.zinc800))
-                }
-                .padding(12)
-                .frame(maxHeight: .infinity, alignment: .top)
-                Group {
-                    if typing {
-                        TypingField(link: session.link, onClose: { typing = false }).frame(height: 52)
-                    } else {
-                        Dock(link: session.link, onKeyboard: { typing = true }, onSettings: { settings = true })
-                    }
-                }
-                .padding(12)
-                .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { dockHeight = $0 }
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.bottom, 16)
-        .sheet(isPresented: $gestures) { GesturesSheet(desktop: session.pairing.desktop) }
-        .sheet(isPresented: $settings) {
-            SettingsSheet(link: session.link, speed: $speed, onForget: onForget, onDismiss: { settings = false })
-        }
-    }
-}
-
-struct Dock: View {
-    let link: Link
-    let onKeyboard: () -> Void
-    let onSettings: () -> Void
-
-    var body: some View {
-        HStack(spacing: 0) {
-            DockButton(icon: "keyboard", label: "Teclado", action: onKeyboard)
-            DockDivider()
-            HStack {
-                DockButton(icon: "backward.fill", label: "Anterior") { link.key(.previous) }
-                Spacer()
-                Button { link.key(.playPause) } label: {
-                    Image(systemName: "play.fill").font(.system(size: 20))
-                        .frame(width: 64, height: 52)
-                        .foregroundStyle(Color.zinc950)
-                        .background(Color.zinc50, in: RoundedRectangle(cornerRadius: 12))
-                }
-                .accessibilityLabel("Reproducir o pausar")
-                Spacer()
-                DockButton(icon: "forward.fill", label: "Siguiente") { link.key(.next) }
-            }
-            .frame(maxWidth: .infinity)
-            DockDivider()
-            DockButton(icon: "slider.horizontal.3", label: "Ajustes", action: onSettings)
-        }
-        .padding(6)
-        .background(Color.zinc900.opacity(0.92), in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.zinc700))
-        .shadow(color: .black.opacity(0.5), radius: 12, y: 6)
-    }
-}
-
-private struct DockButton: View {
-    let icon: String
-    let label: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: icon).font(.system(size: 18)).frame(width: 52, height: 52).contentShape(Rectangle())
-        }
-        .accessibilityLabel(label)
-    }
-}
-
-private struct DockDivider: View {
-    var body: some View { Rectangle().fill(Color.zinc700).frame(width: 1, height: 28) }
-}
-
-struct SettingsSheet: View {
-    let link: Link
-    @Binding var speed: Double
-    let onForget: () -> Void
-    let onDismiss: () -> Void
     @State private var askShutdown = false
 
     var body: some View {
-        VStack(spacing: 20) {
-            VStack(spacing: 8) {
-                HStack {
-                    Text("Velocidad del cursor").font(geist(14, .medium))
-                    Spacer()
-                    Text(String(format: "%.1f×", speed)).font(.custom("Geist Mono", size: 14)).foregroundStyle(Color.zinc400)
+        let link = session.link
+        NavigationStack {
+            Pad(link: link, speed: speed)
+                .padding(.horizontal, 12)
+                .navigationTitle(session.pairing.name)
+                .navigationSubtitle(session.pairing.desktop.label)
+                .toolbarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Gestos de \(session.pairing.desktop.label)", systemImage: "hand.tap") { gestures = true }
+                    }
+                    if !typing {
+                        ToolbarItem(placement: .bottomBar) {
+                            Button("Teclado", systemImage: "keyboard") { typing = true }
+                        }
+                        ToolbarSpacer(.flexible, placement: .bottomBar)
+                        ToolbarItemGroup(placement: .bottomBar) {
+                            Button("Anterior", systemImage: "backward.fill") { link.key(.previous) }
+                            Button("Reproducir o pausar", systemImage: "playpause.fill") { link.key(.playPause) }
+                            Button("Siguiente", systemImage: "forward.fill") { link.key(.next) }
+                        }
+                        ToolbarSpacer(.flexible, placement: .bottomBar)
+                        ToolbarItem(placement: .bottomBar) {
+                            Menu("Más", systemImage: "ellipsis") {
+                                Picker(selection: $speed) {
+                                    ForEach(speeds, id: \.self) { Text("\($0.formatted())×") }
+                                } label: {
+                                    Text("Velocidad del cursor")
+                                    Text("\(speed.formatted())×")
+                                }
+                                .pickerStyle(.menu)
+                                Section {
+                                    Button("Suspender", systemImage: "moon") { link.power(shutdown: false) }
+                                    Button("Apagar…", systemImage: "power", role: .destructive) { askShutdown = true }
+                                }
+                                Button("Desvincular", systemImage: "personalhotspot.slash", action: onForget)
+                            }
+                        }
+                    }
                 }
-                Slider(value: $speed, in: 0.5...5)
-            }
-            VStack(spacing: 0) {
-                SheetRow(icon: "moon", label: "Suspender", color: .zinc50) { link.power(shutdown: false); onDismiss() }
-                Rectangle().fill(Color.zinc800).frame(height: 1)
-                SheetRow(icon: "power", label: "Apagar", color: .red) { askShutdown = true }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.zinc800))
-            Button(action: onForget) {
-                Text("Desvincular este computador").font(geist(14, .medium)).foregroundStyle(Color.zinc400).frame(maxWidth: .infinity, minHeight: 44)
-            }
+                .safeAreaInset(edge: .bottom) {
+                    if typing {
+                        TypingField(link: link, onClose: { typing = false })
+                            .frame(height: 52)
+                            .padding(.horizontal, 16)
+                            .glassEffect(in: Capsule())
+                            .padding(.horizontal, 12)
+                            .padding(.bottom, 8)
+                    }
+                }
         }
-        .padding(16)
-        .presentationDetents([.height(300)])
-        .presentationBackground(Color.zinc950)
-        .presentationCornerRadius(20)
+        .sheet(isPresented: $gestures) { GesturesSheet(desktop: session.pairing.desktop) }
         .alert("¿Apagar el computador?", isPresented: $askShutdown) {
             Button("Cancelar", role: .cancel) {}
-            Button("Apagar", role: .destructive) { link.power(shutdown: true); onDismiss() }
-        }
-    }
-}
-
-private struct SheetRow: View {
-    let icon: String
-    let label: String
-    let color: Color
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 12) {
-                Image(systemName: icon).frame(width: 24)
-                Text(label)
-                Spacer()
-            }
-            .foregroundStyle(color)
-            .padding(.horizontal, 12)
-            .frame(height: 52)
-            .contentShape(Rectangle())
+            Button("Apagar", role: .destructive) { link.power(shutdown: true) }
         }
     }
 }
 
 struct GesturesSheet: View {
     let desktop: Desktop
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Gestos de \(desktop.label)").font(geist(16, .medium))
-            VStack(spacing: 0) {
-                ForEach(Array(desktop.gestures.enumerated()), id: \.offset) { i, gesture in
-                    if i > 0 { Rectangle().fill(Color.zinc800).frame(height: 1) }
-                    HStack(spacing: 14) {
-                        HStack(spacing: 4) {
-                            ForEach(0..<gesture.fingers, id: \.self) { _ in Circle().fill(Color.zinc50).frame(width: 8, height: 8) }
-                        }
-                        .frame(width: 44)
-                        Text(gesture.motion)
-                        Spacer()
-                        Text(gesture.result).font(geist(14)).foregroundStyle(Color.zinc400).multilineTextAlignment(.trailing)
-                    }
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 56)
+        NavigationStack {
+            List {
+                Section { rows(desktop.gestures.filter { $0.fingers < 3 }) }
+                Section { rows(desktop.gestures.filter { $0.fingers == 3 }) }
+            }
+            .navigationTitle("Gestos de \(desktop.label)")
+            .toolbarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Cerrar", systemImage: "xmark", role: .close) { dismiss() }
                 }
             }
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.zinc800))
         }
-        .padding(16)
         .presentationDetents([.medium, .large])
-        .presentationBackground(Color.zinc950)
-        .presentationCornerRadius(20)
+    }
+
+    private func rows(_ gestures: [Gesture]) -> some View {
+        ForEach(gestures, id: \.self) { gesture in
+            HStack(spacing: 14) {
+                HStack(spacing: 4) {
+                    ForEach(0..<gesture.fingers, id: \.self) { _ in Circle().frame(width: 7, height: 7) }
+                }
+                .frame(width: 34)
+                .accessibilityLabel("\(gesture.fingers) dedos")
+                Text(gesture.motion)
+                Spacer()
+                Text(gesture.result).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
+            }
+        }
     }
 }
 
@@ -376,15 +273,8 @@ struct TypingField: UIViewRepresentable {
         field.delegate = context.coordinator
         field.addTarget(context.coordinator, action: #selector(Coordinator.changed), for: .editingChanged)
         field.returnKeyType = .send
-        field.attributedPlaceholder = NSAttributedString(string: "Escribe en el computador", attributes: [.foregroundColor: UIColor(Color.zinc400)])
-        field.textColor = UIColor(Color.zinc50)
-        field.font = UIFont(name: "Geist", size: 16)
-        field.backgroundColor = UIColor(Color.zinc900)
-        field.layer.cornerRadius = 12
-        field.layer.borderWidth = 1
-        field.layer.borderColor = UIColor(Color.zinc700).cgColor
-        field.leftView = UIView(frame: CGRect(x: 0, y: 0, width: 14, height: 1))
-        field.leftViewMode = .always
+        field.placeholder = "Escribe en el computador"
+        field.font = .preferredFont(forTextStyle: .body)
         context.coordinator.keyboardHidden = NotificationCenter.default.addObserver(
             forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main
         ) { [onClose] _ in onClose() }

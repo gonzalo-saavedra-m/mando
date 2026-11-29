@@ -65,6 +65,6 @@ movil/ios/test.sh          # Link.swift y Pairing.swift contra protocolo/vectore
 movil/ios/build.sh --run   # compila para el simulador, lo enciende y abre Mando (pide Xcode)
 ```
 
-No hay proyecto de Xcode: `build.sh` compila con `swiftc` y arma el `.app` a mano, igual que en el Mac. El simulador no tiene cámara, así que se vincula abriendo el enlace del QR: `xcrun simctl openurl booted 'mando://pair?…'`. En un iPhone sirve tanto el botón "Escanear QR" como la cámara del sistema, que abre el enlace en Mando. Desde el simulador el Mac está en `127.0.0.1`.
+Pide iOS 26: las barras, el menú y el vidrio son los del sistema. No hay proyecto de Xcode: `build.sh` compila con `swiftc` y arma el `.app` a mano, igual que en el Mac. El simulador no tiene cámara, así que se vincula abriendo el enlace del QR: `xcrun simctl openurl booted 'mando://pair?…'`. En un iPhone sirve tanto el botón "Escanear QR" como la cámara del sistema, que abre el enlace en Mando. Desde el simulador el Mac está en `127.0.0.1`.
 
 A diferencia de Android, los botones de volumen del iPhone no controlan el volumen del computador: iOS no deja que una app los use.

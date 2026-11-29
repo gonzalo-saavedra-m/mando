@@ -5,7 +5,7 @@ import UIKit
 // reacomodar el dedo en una pantalla chica sin que la selección se corte.
 private let doubleTap: TimeInterval = 0.3
 private let dragGrace: TimeInterval = 0.5
-// Esquina de clic derecho: mitad derecha del pad, este alto, justo encima del dock (como la de Windows).
+// Esquina de clic derecho: mitad derecha del pad, este alto, abajo (como la de Windows).
 private let cornerHeight: CGFloat = 88
 // Recorrido con tres dedos para que cuente como gesto: largo, para no confundirlo con un toque.
 private let swipeDistance: CGFloat = 48
@@ -22,53 +22,46 @@ private let flingWindow: TimeInterval = 0.1
 struct Pad: View {
     let link: Link
     let speed: Double
-    /// Lo que tapa el dock abajo.
-    let bottomInset: CGFloat
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 20)
+        let shape = RoundedRectangle(cornerRadius: 30)
         ZStack(alignment: .bottomTrailing) {
             // Grilla de puntos: marca la superficie táctil sin texto encima.
             Canvas { context, size in
-                var y: CGFloat = 10
+                var y: CGFloat = 11
                 while y < size.height {
-                    var x: CGFloat = 10
+                    var x: CGFloat = 11
                     while x < size.width {
-                        context.fill(Path(ellipseIn: CGRect(x: x - 1, y: y - 1, width: 2, height: 2)), with: .color(.zinc800))
-                        x += 20
+                        context.fill(Path(ellipseIn: CGRect(x: x - 1, y: y - 1, width: 2, height: 2)), with: .color(.white.opacity(0.09)))
+                        x += 22
                     }
-                    y += 20
+                    y += 22
                 }
             }
-            let corner = UnevenRoundedRectangle(topLeadingRadius: 14)
+            let corner = UnevenRoundedRectangle(topLeadingRadius: 22)
             HStack(spacing: 0) {
                 Color.clear
-                Text("Clic derecho").font(geist(14, .medium)).foregroundStyle(Color.zinc400)
+                Text("Clic derecho").font(.footnote).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color.zinc800.opacity(0.35), in: corner)
-                    .overlay(corner.stroke(Color.zinc700))
+                    .background(.white.opacity(0.04), in: corner)
+                    .overlay(corner.stroke(.white.opacity(0.12)))
             }
             .frame(height: cornerHeight)
-            .padding(.bottom, bottomInset)
-            PadSurface(link: link, speed: speed, bottomInset: bottomInset)
+            PadSurface(link: link, speed: speed)
         }
-        .background(Color.zinc925)
+        .background(Color(white: 0.05))
         .clipShape(shape)
-        .overlay(shape.stroke(Color.zinc800))
+        .overlay(shape.stroke(.white.opacity(0.08)))
     }
 }
 
 private struct PadSurface: UIViewRepresentable {
     let link: Link
     let speed: Double
-    let bottomInset: CGFloat
 
     func makeUIView(context: Context) -> TouchPad { TouchPad(link: link) }
 
-    func updateUIView(_ pad: TouchPad, context: Context) {
-        pad.speed = CGFloat(speed)
-        pad.bottomInset = bottomInset
-    }
+    func updateUIView(_ pad: TouchPad, context: Context) { pad.speed = CGFloat(speed) }
 }
 
 /**
@@ -82,7 +75,6 @@ private struct PadSurface: UIViewRepresentable {
  */
 final class TouchPad: UIView {
     var speed: CGFloat = 1.5
-    var bottomInset: CGFloat = 0
     private let link: Link
     private let tap = UIImpactFeedbackGenerator(style: .light)
     private let thud = UIImpactFeedbackGenerator(style: .medium)
@@ -175,8 +167,7 @@ final class TouchPad: UIView {
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard pressed(event).isEmpty, let last = touches.first else { return }
         lastLeftTap = 0
-        let cornerBottom = bounds.height - bottomInset
-        let inCorner = down.x > bounds.width / 2 && (cornerBottom - cornerHeight...cornerBottom).contains(down.y)
+        let inCorner = down.x > bounds.width / 2 && down.y > bounds.height - cornerHeight
         if travel < slop && dragging {
             link.button(down: false)
             dragging = false
