@@ -10,8 +10,8 @@ android {
         applicationId = "local.mando"
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = 2
+        versionName = "0.2"
     }
     buildFeatures { compose = true }
     // La OFL de Geist exige que su texto viaje con cada copia de las fuentes, también dentro del APK.
